@@ -8,10 +8,10 @@ two ways: as a slice, bmp[x0:x1, y0:y1], and as bmp[:]. Loading it all
 needs RAM: a small board such as an RP2040 raises MemoryError. See
 bmp565_scroll_sprite.py for reading a picture a line at a time instead.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/bmp565_simpletest.py
 
 On a board, copy warrior.bmp to the board's examples/assets/ first.

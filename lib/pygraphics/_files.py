@@ -83,7 +83,7 @@ def _save_png(fb, filename):
         import pngio
     except ImportError:
         raise ImportError(
-            "saving PNG needs pngio: PyDevices MicroPython firmware has it built in; "
+            "saving PNG needs pngio: OmniPython firmware has it built in; "
             "on CPython install omnipython-desktop and Pillow (pip install pillow)"
         ) from None
     w, h = fb.width, fb.height

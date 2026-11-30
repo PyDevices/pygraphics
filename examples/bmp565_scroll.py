@@ -7,10 +7,10 @@ Draws a picture taller than the screen one line at a time, then keeps
 going with the display's hardware scrolling (vscsad), so it never needs
 the whole picture in memory.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, appdev and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/bmp565_scroll.py
 
 On a board, copy longstreet.bmp to the board's examples/assets/ first.

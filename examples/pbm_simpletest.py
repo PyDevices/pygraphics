@@ -7,10 +7,10 @@ Reads a one-bit PBM file into a FrameBuffer, colours it through a
 two-entry palette, and copies it to the display twice: once as it is, and
 once with its background left transparent.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/pbm_simpletest.py
 
 On a board, copy micropython.pbm to the board's examples/assets/ first.
