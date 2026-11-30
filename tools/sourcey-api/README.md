@@ -14,7 +14,7 @@ Output lands in `generated/` and is **not tracked in git**.
 
 There is no deployment for this today. `sourcey.config.ts` sets
 `baseUrl: "/pygraphics/api/"` and the generator stamps
-`https://pydevices.github.io/pygraphics/api` into each page, but the `gh-pages`
+`https://omnipython.org/pygraphics/api` into each page, but the `gh-pages`
 branch contains only the marketing landing page — that URL has never served
 anything.
 

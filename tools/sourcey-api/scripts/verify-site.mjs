@@ -10,7 +10,7 @@ const manifest = JSON.parse(
   readFileSync(join(generatedDir, "manifest.json"), "utf8"),
 );
 const expectedBaseUrl = "/pygraphics/api/";
-const expectedSiteUrl = "https://pydevices.github.io/pygraphics/api/";
+const expectedSiteUrl = "https://omnipython.org/pygraphics/api/";
 
 function walk(directory) {
   return readdirSync(directory).flatMap((name) => {
@@ -118,7 +118,7 @@ if (!homepage.includes('href="api/"')) {
   failures.push("project homepage does not link to the API reference");
 }
 const readme = readFileSync(join(repoDir, "README.md"), "utf8");
-if (!readme.includes("https://pydevices.github.io/pygraphics/api/")) {
+if (!readme.includes("https://omnipython.org/pygraphics/api/")) {
   failures.push("README does not link to the published API reference");
 }
 const workflow = readFileSync(
