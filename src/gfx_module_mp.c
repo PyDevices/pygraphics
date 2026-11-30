@@ -148,7 +148,7 @@ mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind) {
     return framebuf_make_new_helper(4, tuple, MP_BUFFER_WRITE, NULL);
 }
 
-/* PNG bytes for fb through pngio, which PyDevices firmware has built in;
+/* PNG bytes for fb through pngio, which OmniPython firmware has built in;
  * pygraphics has no PNG encoder of its own. */
 static mp_obj_t gfxmp_png_bytes(const gfx_fb_t *fb) {
     int fmt;
