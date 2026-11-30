@@ -7,10 +7,10 @@ Every two seconds the display turns another 90 degrees and changes colour,
 and says which rotation and colour it shows. Use it to check that a
 board_config's rotation settings put the picture the right way up.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, appdev and pygraphics, and palettes.
 
-Run it from the repository's root:
+Run it:
     python examples/rotations.py
 
 Tested on: CPython 3.12 on Linux, in an SDL window.

@@ -8,10 +8,10 @@ font's name in it, and scrolls the display when the list runs past the
 bottom. Font files are named fontname_WxH.bin, W wide and H high. Set
 EXPORT to True to also save each font as a .py module.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/font_list.py
 
 On a board, copy the font_*.bin files to the board's examples/assets/ first.

@@ -7,10 +7,10 @@ Draws a logo into a one-bit MONO_HLSB FrameBuffer, the format a PBM file
 holds, colours it through a two-entry palette, and copies it to the
 display as it is and with its background left transparent.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/pbm_create_new.py
 
 Tested on: CPython 3.12 on Linux, in an SDL window.

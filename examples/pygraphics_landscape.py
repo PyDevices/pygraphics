@@ -8,10 +8,10 @@ small OLED to a desktop window. It is drawn in horizontal bands so it fits
 the memory of a small board: each band is drawn into a FrameBuffer and
 copied to the display before the next one.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, appdev and pygraphics, and multimer.
 
-Run it from the repository's root:
+Run it:
     python examples/pygraphics_landscape.py
 
 Tested on: CPython 3.12 on Linux, in an SDL window.

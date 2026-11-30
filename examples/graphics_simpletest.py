@@ -7,10 +7,10 @@ Fills the screen, then draws a triangle, rectangles, lines, a pixel, an
 ellipse and two lines of text, each with one pygraphics function call on
 the display itself, with colours from palettes.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics, and palettes.
 
-Run it from the repository's root:
+Run it:
     python examples/graphics_simpletest.py
 
 Tested on: CPython 3.12 on Linux, in an SDL window.

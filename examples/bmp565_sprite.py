@@ -7,10 +7,10 @@ Reads a sprite sheet from a BMP a piece at a time, and draws one frame of
 a walking figure every tenth of a second, turning now and then and
 stopping at the edges.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, appdev and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/bmp565_sprite.py
 
 On a board, copy warrior.bmp to the board's examples/assets/ first.

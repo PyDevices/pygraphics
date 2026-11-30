@@ -12,7 +12,7 @@ is saved as a BMP, and the program prints its name.
 Needs: MicroPython-compatible, CircuitPython-compatible or CPython with
 pygraphics. Nothing else.
 
-Run it from the repository's root:
+Run it:
     python examples/blit_alpha_icons.py
 
 Tested on: CPython 3.12 on Linux, with the pure-Python package and the

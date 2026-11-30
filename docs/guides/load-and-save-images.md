@@ -23,7 +23,7 @@ print(grey.save("ramp"))         # ramp.pgm
 list of formats and file types is under [Formats](../reference/formats.md#which-file-each-format-saves-as).
 
 A name ending in `.png` saves an `RGB565`, `GS8` or `MONO_HLSB` picture as
-PNG. PNG needs the `pngio` module: PyDevices firmware has it built in, and on
+PNG. PNG needs the `pngio` module: OmniPython firmware has it built in, and on
 CPython it comes with the `omnipython-desktop` package and needs Pillow.
 Without it, saving a PNG raises an `ImportError` that says what to install.
 

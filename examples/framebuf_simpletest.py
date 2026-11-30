@@ -8,10 +8,10 @@ FrameBuffer the size of the screen, and copies the whole buffer on with
 blit_rect. This is how you draw without flicker on a display that has no
 memory of its own.
 
-Needs: a board_config with a display_drv, which a PyDevices board
+Needs: a board_config with a display_drv, which an OmniPython board
 package or omnipython-desktop provides, and pygraphics.
 
-Run it from the repository's root:
+Run it:
     python examples/framebuf_simpletest.py
 
 Tested on: CPython 3.12 on Linux, in an SDL window.
