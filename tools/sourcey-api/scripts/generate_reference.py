@@ -19,7 +19,7 @@ SOURCEY_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = SOURCEY_ROOT.parents[1]
 OUTPUT_ROOT = SOURCEY_ROOT / "generated"
 REPOSITORY_URL = "https://github.com/PyDevices/pygraphics"
-PROJECT_DOCS_URL = "https://pydevices.github.io/pygraphics/api"
+PROJECT_DOCS_URL = "https://omnipython.org/pygraphics/api"
 SOURCEY_VERSION = "3.6.5"
 CPYTHON_BINDING = "src/gfx_module_cpy.c"
 

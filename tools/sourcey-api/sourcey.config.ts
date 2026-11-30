@@ -3,7 +3,7 @@ import { defineConfig, markdown } from "sourcey";
 export default defineConfig({
   name: "graphics",
   repo: "https://github.com/PyDevices/pygraphics",
-  siteUrl: "https://pydevices.github.io",
+  siteUrl: "https://omnipython.org",
   baseUrl: "/pygraphics/api/",
   favicon: "./favicon.svg",
   editBranch: "main",
@@ -26,7 +26,7 @@ export default defineConfig({
     primary: {
       type: "button",
       label: "Project home",
-      href: "https://pydevices.github.io/pygraphics/",
+      href: "https://omnipython.org/pygraphics/",
     },
   },
   navigation: {
