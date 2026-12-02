@@ -1,3 +1,9 @@
+## v0.2.2 (2026-12-02)
+
+- gfx_module_mp: comment names OmniPython firmware (#111)
+- tools: sourcey-api points at omnipython.org/pygraphics (#110)
+- examples and PNG message name OmniPython board packages and firmware (#109)
+
 ## v0.2.1 (2026-11-26)
 
 
