@@ -1,0 +1,166 @@
+name: Native .mpy
+
+# Builds natmod/ for each architecture package.json's native_release names,
+# against the MicroPython release it names, and attaches the files to each
+# GitHub Release. The OmniPython index serves them to omip by architecture,
+# as pygraphics/__init__.mpy beside the font modules named under "with".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'natmod/**'
+      - 'src/**'
+      - 'lib/pygraphics/_font_*.py'
+      - 'scripts/gen_font_headers.py'
+      - 'package.json'
+      - 'VERSION'
+      - '.github/workflows/natmod.yml'
+  pull_request:
+    paths:
+      - 'natmod/**'
+      - 'src/**'
+      - 'lib/pygraphics/_font_*.py'
+      - 'scripts/gen_font_headers.py'
+      - 'package.json'
+      - '.github/workflows/natmod.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release-ref:
+        description: Exact vX.Y.Z tag whose release gets the files (empty builds only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # The tag of a release, so its files are built from the source it names.
+  SOURCE_REF: ${{ github.event.release.tag_name || inputs.release-ref || github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      archs: ${{ steps.read.outputs.archs }}
+      micropython: ${{ steps.read.outputs.micropython }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+      - id: read
+        run: |
+          echo "archs=$(jq -c '.native_release.archs' package.json)" >> "$GITHUB_OUTPUT"
+          echo "micropython=$(jq -r '.native_release.micropython' package.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.archs) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          path: pygraphics
+          # The Makefile stamps the module with `git describe`.
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: micropython/micropython
+          ref: ${{ needs.plan.outputs.micropython }}
+          path: micropython
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install mpy_ld's dependency
+        run: pip install pyelftools
+
+      - name: Install the toolchain for ${{ matrix.arch }}
+        run: |
+          case "${{ matrix.arch }}" in
+            x64) ;;
+            armv6m|armv7m|armv7emsp|armv7emdp)
+              sudo apt-get update -q
+              sudo apt-get install -yq gcc-arm-none-eabi libnewlib-arm-none-eabi ;;
+            rv32imc)
+              # Ubuntu's RISC-V compiler, with picolibc's headers: ESP's
+              # riscv32-esp-elf has no assert.h, and its libgcc isn't
+              # position-independent.
+              sudo apt-get update -q
+              sudo apt-get install -yq gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf ;;
+            xtensawin)
+              tag=esp-14.2.0_20251107
+              curl -sSfL "https://github.com/espressif/crosstool-NG/releases/download/$tag/xtensa-esp-elf-${tag#esp-}-x86_64-linux-gnu.tar.xz" | tar xJ -C "$RUNNER_TEMP"
+              echo "$RUNNER_TEMP/xtensa-esp-elf/bin" >> "$GITHUB_PATH" ;;
+            *) echo "no toolchain step for ${{ matrix.arch }}"; exit 1 ;;
+          esac
+
+      - name: Build mpy-cross
+        run: make -C micropython/mpy-cross -j"$(nproc)"
+
+      # One job at a time: the Makefile's build folder is made by the first rule that needs it.
+      - name: Build natmod for ${{ matrix.arch }}
+        run: make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" ARCH=${{ matrix.arch }}
+
+      - name: Check the header against package.json
+        run: |
+          python3 - "${{ matrix.arch }}" pygraphics/natmod/pygraphics.mpy pygraphics/package.json <<'EOF'
+          import json, sys
+          arch, path, spec = sys.argv[1:]
+          names = ["", "x86", "x64", "armv6", "armv6m", "armv7m", "armv7em", "armv7emsp", "armv7emdp", "xtensa", "xtensawin", "rv32imc", "rv64imc"]
+          header = open(path, "rb").read(4)
+          found = "%d.%d" % (header[1], header[2] & 3)
+          want = json.load(open(spec))["native_release"]["mpy"]
+          if header[:1] != b"M" or found != want or names[(header[2] >> 2) & 0x2F] != arch:
+              sys.exit("%s: header says .mpy %s for %s; package.json says %s for %s" % (path, found, names[(header[2] >> 2) & 0x2F], want, arch))
+          print("%s: .mpy %s for %s" % (path, found, arch))
+          EOF
+          mkdir -p out
+          cp pygraphics/natmod/pygraphics.mpy "out/pygraphics-${{ matrix.arch }}.mpy"
+
+      # x64 runs here, so it gets the whole compare: the native package as omip
+      # lays it out, against the pure-Python package, on a MicroPython with no
+      # pygraphics built in.
+      - name: Compare with the pure-Python package on the unix port (x64)
+        if: matrix.arch == 'x64'
+        run: |
+          make -C micropython/ports/unix submodules
+          make -C micropython/ports/unix -j"$(nproc)"
+          mkdir -p native/pygraphics
+          cp out/pygraphics-x64.mpy native/pygraphics/__init__.mpy
+          for f in $(jq -r '.native_release.with[]' pygraphics/package.json); do
+            micropython/mpy-cross/build/mpy-cross -o "native/${f%.py}.mpy" "pygraphics/lib/$f"
+          done
+          cd pygraphics
+          MICROPYPATH="$GITHUB_WORKSPACE/native:.frozen" "$GITHUB_WORKSPACE/micropython/ports/unix/build-standard/micropython" tools/compare_graphics_run.py > "$RUNNER_TEMP/compare.txt"
+          tail -n 3 "$RUNNER_TEMP/compare.txt"
+          grep -q '"status":"ok"' "$RUNNER_TEMP/compare.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pygraphics-${{ matrix.arch }}
+          path: out/pygraphics-${{ matrix.arch }}.mpy
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    if: github.event_name == 'release' || inputs.release-ref != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pygraphics-*
+          merge-multiple: true
+          path: out
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
+        run: gh release upload "$TAG" out/*.mpy --clobber -R "$GITHUB_REPOSITORY"

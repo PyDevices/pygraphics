@@ -158,3 +158,16 @@ gradients, text) over bare method lists.
 Each release tag `vX.Y.Z` publishes the compiled wheels to PyPI as
 `omnipython-pygraphics` and the pure package to the mip index as `pygraphics`,
 both at that version.
+
+The same release carries the native module built from `natmod/`, one file per
+architecture, as `pygraphics-<arch>.mpy`. `native_release` in `package.json`
+names the architectures, the MicroPython release they're built against and its
+`.mpy` version, and the font modules installed beside it; the Native .mpy
+workflow builds each one, checks its header against that, and runs the x64 one
+through the compare on the unix port. The OmniPython index serves the file that
+fits a board as `pygraphics/__init__.mpy`, and omip falls back to the pure
+package on a board none fits. To build one by hand:
+
+```sh
+make -C natmod MPY_DIR=<micropython checkout at that release> ARCH=xtensawin
+```
