@@ -62,5 +62,23 @@
       "pygraphics/framebuf.py",
       "lib/pygraphics/framebuf.py"
     ]
-  ]
+  ],
+  "native_release": {
+    "micropython": "v1.29.0",
+    "mpy": "6.3",
+    "archs": [
+      "x64",
+      "xtensawin",
+      "rv32imc",
+      "armv6m",
+      "armv7emsp"
+    ],
+    "asset": "pygraphics-{arch}.mpy",
+    "module": "pygraphics/__init__.mpy",
+    "with": [
+      "pygraphics/_font_8x8.py",
+      "pygraphics/_font_8x14.py",
+      "pygraphics/_font_8x16.py"
+    ]
+  }
 }

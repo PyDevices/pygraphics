@@ -27,6 +27,15 @@ class PackageJson(unittest.TestCase):
     def test_it_names_the_c_module_it_stands_in_for(self):
         self.assertEqual(self.body["stands_in_for"], "pygraphics")
 
+    def test_the_native_release_names_its_files(self):
+        native = self.body["native_release"]
+        listed = {path for path, _ in self.body["urls"]}
+        self.assertTrue(native["archs"])
+        self.assertIn("{arch}", native["asset"])
+        self.assertEqual(native["module"], "pygraphics/__init__.mpy")
+        for path in native["with"]:
+            self.assertIn(path, listed)
+
 
 if __name__ == "__main__":
     unittest.main()
