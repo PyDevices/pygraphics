@@ -22,6 +22,11 @@ SRC += natmod_libc.c
 
 include $(MPY_DIR)/py/dynruntime.mk
 
+# xtensawin links from one merged object: merge_link.py says why.
+ifeq ($(ARCH),xtensawin)
+MPY_LD := $(PYTHON) merge_link.py $(CROSS)ld $(MPY_DIR)/tools/mpy_ld.py
+endif
+
 $(BUILD)/pygraphics_natmod.o: $(BUILD)/natmod_init.c
 $(BUILD)/natmod_init.c: gen_init.py $(wildcard ../src/*_mp.c) | $(BUILD)
 	$(Q)$(PYTHON) gen_init.py ../src $@
