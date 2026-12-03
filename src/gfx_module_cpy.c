@@ -2951,6 +2951,96 @@ static PyObject *clipped_text16(GfxClippedCanvasObject *self, PyObject *args, Py
     return clipped_text_common(self, args, kwds, 16);
 }
 
+/* A shape call on a ClippedCanvas is the module function with the
+ * ClippedCanvas as its canvas: the module function resolves it as a canvas
+ * whose pixel and fill_rect only reach the clip. */
+static PyObject *clipped_via_module(GfxClippedCanvasObject *self, PyObject *args, PyObject *kwds, PyCFunctionWithKeywords fn) {
+    Py_ssize_t n = PyTuple_GET_SIZE(args);
+    PyObject *full = PyTuple_New(n + 1);
+    if (!full) {
+        return NULL;
+    }
+    Py_INCREF(self);
+    PyTuple_SET_ITEM(full, 0, (PyObject *)self);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = PyTuple_GET_ITEM(args, i);
+        Py_INCREF(item);
+        PyTuple_SET_ITEM(full, i + 1, item);
+    }
+    PyObject *res = fn(NULL, full, kwds);
+    Py_DECREF(full);
+    if (res && areas_off(self->canvas_obj)) {
+        Py_DECREF(res);
+        Py_RETURN_NONE;
+    }
+    return res;
+}
+
+#define CLIPPED_VIA_MODULE_KW(name) \
+    static PyObject *clipped_##name(GfxClippedCanvasObject *self, PyObject *args, PyObject *kwds) { \
+        return clipped_via_module(self, args, kwds, (PyCFunctionWithKeywords)mod_##name); \
+    }
+#define CLIPPED_VIA_MODULE(name) \
+    static PyObject *clipped_##name(GfxClippedCanvasObject *self, PyObject *args, PyObject *kwds) { \
+        (void)kwds; \
+        return clipped_via_module(self, args, NULL, (PyCFunctionWithKeywords)(void (*)(void))mod_##name); \
+    }
+
+CLIPPED_VIA_MODULE_KW(rect)
+CLIPPED_VIA_MODULE_KW(round_rect)
+CLIPPED_VIA_MODULE_KW(circle)
+CLIPPED_VIA_MODULE_KW(ellipse)
+CLIPPED_VIA_MODULE_KW(triangle)
+CLIPPED_VIA_MODULE_KW(gradient_rect)
+CLIPPED_VIA_MODULE_KW(poly)
+CLIPPED_VIA_MODULE_KW(polygon)
+CLIPPED_VIA_MODULE_KW(blit)
+CLIPPED_VIA_MODULE(line)
+CLIPPED_VIA_MODULE(arc)
+
+/* blit_alpha: crop the mask to the clip and let the canvas blend it. */
+static PyObject *clipped_blit_alpha(GfxClippedCanvasObject *self, PyObject *args) {
+    Py_buffer view;
+    int x, y, w, h, color;
+    if (!PyArg_ParseTuple(args, "y*iiiii", &view, &x, &y, &w, &h, &color)) {
+        return NULL;
+    }
+    gfx_area_t hit;
+    if (w < 0 || h < 0 || view.len < (Py_ssize_t)w * (Py_ssize_t)h) {
+        PyBuffer_Release(&view);
+        PyErr_SetString(PyExc_ValueError, w < 0 || h < 0 ? "blit_alpha: negative width or height" : "blit_alpha: buffer shorter than w*h");
+        return NULL;
+    }
+    if (!clipped_intersect_py(&self->clip, x, y, w, h, &hit)) {
+        PyBuffer_Release(&view);
+        Py_RETURN_NONE;
+    }
+    size_t out_len = (size_t)hit.w * (size_t)hit.h;
+    uint8_t *out = (uint8_t *)PyMem_Malloc(out_len);
+    if (!out) {
+        PyBuffer_Release(&view);
+        return PyErr_NoMemory();
+    }
+    const uint8_t *src = (const uint8_t *)view.buf;
+    for (int row = 0; row < hit.h; row++) {
+        memcpy(out + (size_t)row * (size_t)hit.w,
+            src + (size_t)(hit.y - y + row) * (size_t)w + (size_t)(hit.x - x), (size_t)hit.w);
+    }
+    PyBuffer_Release(&view);
+    PyObject *mask = PyBytes_FromStringAndSize((const char *)out, (Py_ssize_t)out_len);
+    PyMem_Free(out);
+    if (!mask) {
+        return NULL;
+    }
+    PyObject *r = PyObject_CallMethod(self->canvas_obj, "blit_alpha", "Oiiiii", mask, hit.x, hit.y, hit.w, hit.h, color);
+    Py_DECREF(mask);
+    if (!r) {
+        return NULL;
+    }
+    Py_DECREF(r);
+    RETURN_AREA_FOR(self->canvas_obj, hit);
+}
+
 static PyMethodDef clipped_canvas_methods[] = {
     {"pixel", (PyCFunction)clipped_pixel, METH_VARARGS, NULL},
     {"fill", (PyCFunction)clipped_fill, METH_VARARGS, NULL},
@@ -2959,6 +3049,18 @@ static PyMethodDef clipped_canvas_methods[] = {
     {"vline", (PyCFunction)clipped_vline, METH_VARARGS, NULL},
     {"blit_rect", (PyCFunction)clipped_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", (PyCFunction)clipped_blit_transparent, METH_VARARGS, NULL},
+    {"blit_alpha", (PyCFunction)clipped_blit_alpha, METH_VARARGS, NULL},
+    {"blit", (PyCFunction)clipped_blit, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"rect", (PyCFunction)clipped_rect, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"round_rect", (PyCFunction)clipped_round_rect, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"circle", (PyCFunction)clipped_circle, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"ellipse", (PyCFunction)clipped_ellipse, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"triangle", (PyCFunction)clipped_triangle, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"gradient_rect", (PyCFunction)clipped_gradient_rect, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"poly", (PyCFunction)clipped_poly, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"polygon", (PyCFunction)clipped_polygon, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"line", (PyCFunction)clipped_line, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"arc", (PyCFunction)clipped_arc, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text", (PyCFunction)clipped_text, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text8", (PyCFunction)clipped_text8, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text14", (PyCFunction)clipped_text14, METH_VARARGS | METH_KEYWORDS, NULL},

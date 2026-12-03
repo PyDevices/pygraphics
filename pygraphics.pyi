@@ -1334,9 +1334,10 @@ class Draw:
 class ClippedCanvas:
     """Proxy that restricts drawing on ``canvas`` to ``clip``.
 
-    Drawing methods that intersect the clip region are forwarded to the
-    underlying canvas; pixels outside the clip are ignored. Unknown attributes
-    fall through to ``canvas`` via ``__getattr__``.
+    Every drawing method (pixels, lines, rectangles, circles, ellipses, arcs,
+    triangles, polygons, gradients, blits and text) changes only the pixels
+    inside the clip. Other attributes fall through to ``canvas``; ``scroll``
+    is one of them and moves the whole canvas.
     """
 
     def __init__(self, canvas, clip: Area) -> None:
@@ -1446,6 +1447,42 @@ class ClippedCanvas:
         Returns:
             Clipped destination ``Area``, or ``None`` if no overlap.
         """
+
+    def rect(self, x: int, y: int, w: int, h: int, c: int, f: bool = False) -> Area:
+        """Draw a rectangle, changing only pixels inside the clip."""
+
+    def line(self, x1: int, y1: int, x2: int, y2: int, c: int) -> Area:
+        """Draw a line, changing only pixels inside the clip."""
+
+    def round_rect(self, x: int, y: int, w: int, h: int, r: int, c: int, f: bool = False) -> Area:
+        """Draw a rounded rectangle, changing only pixels inside the clip."""
+
+    def circle(self, x: int, y: int, r: int, c: int, f: bool = False) -> Area:
+        """Draw a circle, changing only pixels inside the clip."""
+
+    def ellipse(self, x: int, y: int, r1: int, r2: int, c: int, f: bool = False, m: int = 15, w: int | None = None, h: int | None = None) -> Area:
+        """Draw an ellipse, changing only pixels inside the clip."""
+
+    def arc(self, x: int, y: int, r: int, a0: float, a1: float, c: int) -> Area:
+        """Draw an arc, changing only pixels inside the clip."""
+
+    def triangle(self, x0: int, y0: int, x1: int, y1: int, x2: int, y2: int, c: int, f: bool = False) -> Area:
+        """Draw a triangle, changing only pixels inside the clip."""
+
+    def poly(self, x: int, y: int, coords: list[int] | tuple[int, ...], c: int, f: bool = False) -> Area:
+        """Draw a polygon from flat coordinates, changing only pixels inside the clip."""
+
+    def polygon(self, points: list, x: int, y: int, color: int, angle: float = 0, center_x: int = 0, center_y: int = 0) -> Area:
+        """Draw a polygon from a point list, changing only pixels inside the clip."""
+
+    def gradient_rect(self, x: int, y: int, w: int, h: int, c1: int, c2: int | None = None, vertical: bool = True) -> Area:
+        """Draw a gradient-filled rectangle, changing only pixels inside the clip."""
+
+    def blit(self, source, x: int, y: int, key: int = -1, palette=None) -> Area:
+        """Draw a source image, changing only pixels inside the clip."""
+
+    def blit_alpha(self, buf, x: int, y: int, w: int, h: int, color: int) -> Area:
+        """Blend ``color`` through an alpha mask, cropped to the clip."""
 
     def text(self, s: str, x: int, y: int, c: int = 1, scale: int = 1, inverted: bool = False, font_data=None, height=8) -> Area:
         """Draw romfont text clipped to this region.

@@ -870,7 +870,7 @@ static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         if (attr == MP_QSTR_width || attr == MP_QSTR_height) {
             dest[0] = mp_load_attr(self->canvas_obj, attr);
             return;
-        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16) {
+        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16 || attr == MP_QSTR_blit_alpha || attr == MP_QSTR_blit || attr == MP_QSTR_rect || attr == MP_QSTR_round_rect || attr == MP_QSTR_circle || attr == MP_QSTR_ellipse || attr == MP_QSTR_line || attr == MP_QSTR_arc || attr == MP_QSTR_triangle || attr == MP_QSTR_gradient_rect || attr == MP_QSTR_poly || attr == MP_QSTR_polygon) {
             /* Defer to locals_dict (attr runs first). */
             dest[1] = MP_OBJ_SENTINEL;
             return;
@@ -885,31 +885,6 @@ static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     }
 }
 
-#if !MICROPY_ENABLE_DYNRUNTIME
-static const mp_rom_map_elem_t clipped_canvas_locals_dict_table[] = {
-    { MP_ROM_QSTR(MP_QSTR_pixel), MP_ROM_PTR(&clipped_pixel_obj) },
-    { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&clipped_fill_obj) },
-    { MP_ROM_QSTR(MP_QSTR_fill_rect), MP_ROM_PTR(&clipped_fill_rect_obj) },
-    { MP_ROM_QSTR(MP_QSTR_hline), MP_ROM_PTR(&clipped_hline_obj) },
-    { MP_ROM_QSTR(MP_QSTR_vline), MP_ROM_PTR(&clipped_vline_obj) },
-    { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&clipped_blit_rect_obj) },
-    { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&clipped_blit_transparent_obj) },
-    { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&clipped_text_obj) },
-    { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&clipped_text8_obj) },
-    { MP_ROM_QSTR(MP_QSTR_text14), MP_ROM_PTR(&clipped_text14_obj) },
-    { MP_ROM_QSTR(MP_QSTR_text16), MP_ROM_PTR(&clipped_text16_obj) },
-};
-static MP_DEFINE_CONST_DICT(clipped_canvas_locals_dict, clipped_canvas_locals_dict_table);
-
-MP_DEFINE_CONST_OBJ_TYPE(
-    mp_type_clipped_canvas,
-    MP_QSTR_ClippedCanvas,
-    MP_TYPE_FLAG_NONE,
-    make_new, clipped_canvas_make_new,
-    attr, clipped_canvas_attr,
-    locals_dict, &clipped_canvas_locals_dict
-);
-#endif
 
 #if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t draw_locals_dict_table[] = {
@@ -1915,6 +1890,122 @@ static mp_obj_t mod_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args)
     return gfx_area_mp_result(parsed[ARG_canvas].u_obj, &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(mod_text_obj, 4, mod_text);
+
+/* blit_alpha: crop the mask to the clip and let the canvas blend it. */
+static mp_obj_t clipped_blit_alpha(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    mp_obj_clipped_canvas_t *self = MP_OBJ_TO_PTR(args[0]);
+    int x = mp_obj_get_int(args[2]);
+    int y = mp_obj_get_int(args[3]);
+    int w = mp_obj_get_int(args[4]);
+    int h = mp_obj_get_int(args[5]);
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(args[1], &bufinfo, MP_BUFFER_READ);
+    if (w < 0 || h < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_alpha: negative width or height"));
+    }
+    if (bufinfo.len < (size_t)w * (size_t)h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_alpha: buffer shorter than w*h"));
+    }
+    gfx_area_t hit;
+    if (!clipped_intersect(&self->clip, x, y, w, h, &hit)) {
+        return mp_const_none;
+    }
+    size_t out_len = (size_t)hit.w * (size_t)hit.h;
+    uint8_t *out = m_new(uint8_t, out_len);
+    const uint8_t *src = (const uint8_t *)bufinfo.buf;
+    for (int row = 0; row < hit.h; row++) {
+        memcpy(out + (size_t)row * (size_t)hit.w,
+            src + (size_t)(hit.y - y + row) * (size_t)w + (size_t)(hit.x - x), (size_t)hit.w);
+    }
+    mp_obj_t method[8];
+    mp_load_method(self->canvas_obj, MP_QSTR_blit_alpha, method);
+    method[2] = mp_obj_new_memoryview('B', out_len, out);
+    method[3] = mp_obj_new_int(hit.x);
+    method[4] = mp_obj_new_int(hit.y);
+    method[5] = mp_obj_new_int(hit.w);
+    method[6] = mp_obj_new_int(hit.h);
+    method[7] = args[6];
+    mp_call_method_n_kw(6, 0, method);
+    m_del(uint8_t, out, out_len);
+    return gfx_area_mp_result(self->canvas_obj, &hit);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(clipped_blit_alpha_obj, 7, 7, clipped_blit_alpha);
+
+static mp_obj_t clipped_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
+    enum { ARG_self, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
+        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
+        { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
+        { MP_QSTR_, MP_ARG_INT, {.u_int = -1} },
+        { MP_QSTR_, MP_ARG_OBJ, {.u_obj = mp_const_none} },
+        { MP_QSTR_key, MP_ARG_KW_ONLY | MP_ARG_INT, {.u_int = -1} },
+        { MP_QSTR_palette, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none} },
+    };
+    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
+    mp_obj_clipped_canvas_t *self = MP_OBJ_TO_PTR(parsed[ARG_self].u_obj);
+    mp_obj_framebuf_t source;
+    mod_get_readonly_framebuffer(parsed[ARG_source].u_obj, &source);
+    mp_int_t key = (n_args > 4) ? parsed[ARG_key_pos].u_int : parsed[ARG_key].u_int;
+    mp_obj_t pal_obj = (n_args > 5) ? parsed[ARG_palette_pos].u_obj : parsed[ARG_palette].u_obj;
+    const gfx_fb_t *pal = NULL;
+    mp_obj_framebuf_t palette;
+    if (pal_obj != mp_const_none) {
+        mod_get_readonly_framebuffer(pal_obj, &palette);
+        pal = &palette.fb;
+    }
+    mp_canvas_slot_t slot;
+    gfx_clipped_canvas_t cc;
+    const gfx_canvas_t *canvas = clipped_bind(self, &slot, &cc);
+    gfx_area_t area = gfx_shapes_blit(canvas, &source.fb, parsed[ARG_x].u_int, parsed[ARG_y].u_int, key, pal);
+    return gfx_area_mp_result(self->canvas_obj, &area);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(clipped_blit_obj, 4, clipped_blit);
+
+/* The shape calls are the module functions with the ClippedCanvas as their
+ * canvas: it resolves as a canvas whose pixel and fill_rect only reach the clip. */
+#if !MICROPY_ENABLE_DYNRUNTIME
+static const mp_rom_map_elem_t clipped_canvas_locals_dict_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_pixel), MP_ROM_PTR(&clipped_pixel_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&clipped_fill_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fill_rect), MP_ROM_PTR(&clipped_fill_rect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hline), MP_ROM_PTR(&clipped_hline_obj) },
+    { MP_ROM_QSTR(MP_QSTR_vline), MP_ROM_PTR(&clipped_vline_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&clipped_blit_rect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&clipped_blit_transparent_obj) },
+    { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&clipped_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&clipped_text8_obj) },
+    { MP_ROM_QSTR(MP_QSTR_text14), MP_ROM_PTR(&clipped_text14_obj) },
+    { MP_ROM_QSTR(MP_QSTR_text16), MP_ROM_PTR(&clipped_text16_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_alpha), MP_ROM_PTR(&clipped_blit_alpha_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit), MP_ROM_PTR(&clipped_blit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_rect), MP_ROM_PTR(&mod_rect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_round_rect), MP_ROM_PTR(&mod_round_rect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_circle), MP_ROM_PTR(&mod_circle_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ellipse), MP_ROM_PTR(&mod_ellipse_obj) },
+    { MP_ROM_QSTR(MP_QSTR_line), MP_ROM_PTR(&mod_line_obj) },
+    { MP_ROM_QSTR(MP_QSTR_arc), MP_ROM_PTR(&mod_arc_obj) },
+    { MP_ROM_QSTR(MP_QSTR_triangle), MP_ROM_PTR(&mod_triangle_obj) },
+    { MP_ROM_QSTR(MP_QSTR_gradient_rect), MP_ROM_PTR(&mod_gradient_rect_obj) },
+#if MICROPY_PY_ARRAY
+    { MP_ROM_QSTR(MP_QSTR_poly), MP_ROM_PTR(&mod_poly_obj) },
+#endif
+    { MP_ROM_QSTR(MP_QSTR_polygon), MP_ROM_PTR(&mod_polygon_obj) },
+};
+static MP_DEFINE_CONST_DICT(clipped_canvas_locals_dict, clipped_canvas_locals_dict_table);
+
+MP_DEFINE_CONST_OBJ_TYPE(
+    mp_type_clipped_canvas,
+    MP_QSTR_ClippedCanvas,
+    MP_TYPE_FLAG_NONE,
+    make_new, clipped_canvas_make_new,
+    attr, clipped_canvas_attr,
+    locals_dict, &clipped_canvas_locals_dict
+);
+#endif
 
 static mp_obj_t mod_load_image(mp_obj_t path_in) {
     return gfxmp_load_framebuffer(path_in, GFXMP_ANY);
