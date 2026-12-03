@@ -22,7 +22,7 @@ Example::
 
 from __future__ import annotations
 
-from typing import Any, Iterator
+from typing import IO, Any, Iterator
 
 __revision__: str
 """Which source this build came from, from `git describe`: a release tag, or
@@ -667,15 +667,19 @@ class FrameBuffer:
     def scroll(self, xstep: int, ystep: int) -> Area:
         """Scroll buffer contents. Returns the full buffer bounds."""
 
-    def save(self, filename: str | None = None) -> str:
-        """Save the framebuffer to a file.  The file extension must match the format, otherwise
-        the extension will be appended to the filename.
+    def save(self, filename: str | IO[bytes] | None = None) -> str | None:
+        """Save the framebuffer to a file or a binary stream.  A path's extension must match the
+        format, otherwise the extension will be appended to it.
 
         Saves 1-bit formats as PBM, 2-bit formats as PGM with max value 3, 4-bit formats as PGM with max value 15,
-        8-bit formats as PGM with max value 255, and 16-bit formats as BMP.
+        8-bit formats as PGM with max value 255, 16-bit formats as BMP, and RGB888 as PNG. A path ending in
+        ``.png`` saves PNG, through ``pngio``.
 
         Args:
-            filename (str): Filename to save to
+            filename (str): Path to save to, or a binary stream to write to
+
+        Returns:
+            The path written, or None for a stream.
         """
 
     def export(self, filename: str) -> str:
@@ -688,11 +692,11 @@ class FrameBuffer:
         """
 
     @staticmethod
-    def from_file(filename: str) -> FrameBuffer:
-        """Load a framebuffer from a file.
+    def from_file(filename: str | bytes | bytearray | memoryview | IO[bytes]) -> FrameBuffer:
+        """Load a framebuffer from a PBM, PGM, RGB565 BMP or PNG image.
 
         Args:
-            filename (str): Filename to load from
+            filename (str): A path, the file's bytes, or a binary stream to read
 
         Returns:
             FrameBuffer: Image loaded as a framebuffer.
@@ -1586,45 +1590,59 @@ class BMP565:
         Only the pure-Python package has this.
         """
 
-def load_image(filename: str) -> FrameBuffer:
-    """Load a ``FrameBuffer`` from a PBM, PGM, or RGB565 BMP file."""
+def load_image(source: str | bytes | bytearray | memoryview | IO[bytes]) -> FrameBuffer:
+    """Load a ``FrameBuffer`` from a PBM, PGM, RGB565 BMP or PNG image.
 
-def save_image(fb: FrameBuffer, filename: str | None = None) -> str:
-    """Save a ``FrameBuffer`` to PBM, PGM, BMP, or PNG based on format or filename.
-
-    MONO_HLSB → PBM, GS2/GS4/GS8 → PGM, RGB565 → BMP (or PNG if filename ends in .png),
-    RGB888 → PNG. Other formats raise ``ValueError``.
-    """
-
-def pbm_to_framebuffer(filename: str) -> FrameBuffer:
-    """Convert a PBM file to a MONO_HLSB FrameBuffer.
-
-    Allocates one pixel buffer and reads pixels with ``readinto`` (peak ~1x).
+    PNG is decoded by ``pngio`` into an RGB565 framebuffer.
 
     Args:
-        filename (str): Filename of the PBM file
+        source: A path, the file's bytes, or a binary stream to read.
+
+    Returns:
+        FrameBuffer: The loaded image.
+    """
+
+def save_image(fb: FrameBuffer, target: str | IO[bytes] | None = None) -> str | None:
+    """Save a ``FrameBuffer`` to PBM, PGM, BMP, or PNG based on format or filename.
+
+    MONO_HLSB → PBM, GS2/GS4/GS8 → PGM, RGB565 → BMP, RGB888 → PNG. A path
+    ending in ``.png`` writes PNG for MONO_HLSB, GS8 and RGB565 too. PNG is
+    encoded by ``pngio``. Other formats raise ``ValueError``.
+
+    Args:
+        fb: The framebuffer to save.
+        target: A path, given the format's extension unless it already ends
+            with it, or a binary stream to write to. Defaults to ``screenshot``.
+
+    Returns:
+        The path written, or None for a stream.
+    """
+
+def pbm_to_framebuffer(source: str | bytes | bytearray | memoryview | IO[bytes]) -> FrameBuffer:
+    """Load a PBM image as a MONO_HLSB FrameBuffer.
+
+    Args:
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded monochrome framebuffer.
     """
 
-def pgm_to_framebuffer(filename: str) -> FrameBuffer:
-    """Convert a PGM file to a GS2_HMSB, GS4_HMSB or GS8 FrameBuffer.
-
-    Allocates one pixel buffer and reads pixels with ``readinto`` (peak ~1x).
+def pgm_to_framebuffer(source: str | bytes | bytearray | memoryview | IO[bytes]) -> FrameBuffer:
+    """Load a PGM image as a GS2_HMSB, GS4_HMSB or GS8 FrameBuffer.
 
     Args:
-        filename (str): Filename of the PGM file
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded greyscale framebuffer (format from max value).
     """
 
-def bmp_to_framebuffer(filename: str) -> FrameBuffer:
-    """Convert an RGB565 BMP file to a FrameBuffer.
+def bmp_to_framebuffer(source: str | bytes | bytearray | memoryview | IO[bytes]) -> FrameBuffer:
+    """Load an RGB565 BMP image as a FrameBuffer.
 
     Args:
-        filename (str): Path to the BMP file.
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded RGB565 framebuffer.

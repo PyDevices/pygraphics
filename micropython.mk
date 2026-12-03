@@ -6,9 +6,20 @@
 PYGRAPHICS_MOD_DIR := $(USERMOD_DIR)
 
 # PYGRAPHICS_USER_C_MODULE tells the C it was built through USER_C_MODULES
-# (MicroPython's make ports, or CircuitPython): gfx_png.c allocates from the GC
-# heap then, because some CircuitPython ports have no C heap.
+# (MicroPython's make ports, or CircuitPython): gfx_shapes.c allocates a big
+# polygon's scanline buffer from the GC heap then, because some CircuitPython
+# ports have no C heap.
 CFLAGS_USERMOD += -DPYGRAPHICS_USER_C_MODULE=1 -I$(PYGRAPHICS_MOD_DIR)/src -Wno-unused-function -Wno-sign-compare -Wno-unused-const-variable
+
+# The built-in fonts' bytes live in lib/pygraphics/_font_8x*.py. Their C headers
+# are generated into the build folder when this file is read, so they exist
+# before the QSTR scan preprocesses gfx_font.c.
+PYGRAPHICS_FONT_DIR := $(BUILD)/pygraphics-fonts
+PYGRAPHICS_FONTS := $(shell $(PYTHON) $(PYGRAPHICS_MOD_DIR)/scripts/gen_font_headers.py $(PYGRAPHICS_FONT_DIR) && echo ok)
+ifneq ($(PYGRAPHICS_FONTS),ok)
+$(error pygraphics: scripts/gen_font_headers.py failed)
+endif
+CFLAGS_USERMOD += -I$(PYGRAPHICS_FONT_DIR)
 # Arc/polygon use Q15 LUT in gfx_trig.h — no libm required.
 
 # --- which pygraphics this firmware was built from --------------------------
@@ -39,7 +50,6 @@ SRC_USERMOD_C += \
     $(PYGRAPHICS_MOD_DIR)/src/gfx_font.c \
     $(PYGRAPHICS_MOD_DIR)/src/gfx_bmp565.c \
     $(PYGRAPHICS_MOD_DIR)/src/gfx_files.c \
-    $(PYGRAPHICS_MOD_DIR)/src/gfx_png.c \
     $(PYGRAPHICS_MOD_DIR)/src/gfx_capabilities.c \
     $(PYGRAPHICS_MOD_DIR)/src/gfx_area_mp.c
 

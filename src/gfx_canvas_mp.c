@@ -8,8 +8,7 @@
 #include "py/runtime.h"
 #include "py/misc.h"
 
-extern const mp_obj_type_t mp_type_framebuf;
-extern const mp_obj_type_t mp_type_bmp565;
+#include "gfx_types_mp.h"
 
 static bool mp_get_native_framebuf(mp_obj_t obj, mp_obj_framebuf_t *out) {
     mp_obj_t native = mp_obj_cast_to_native_base(obj, MP_OBJ_FROM_PTR(&mp_type_framebuf));

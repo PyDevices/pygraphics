@@ -39,6 +39,13 @@ def _build_strings():
 
 PYGRAPHICS_VERSION, PYGRAPHICS_REVISION = _build_strings()
 
+# The built-in fonts' bytes live in lib/pygraphics/_font_8x*.py; their C headers
+# are generated into the build folder, as the firmware builds do.
+FONT_DIR = os.path.join(ROOT, "build", "pygraphics-fonts")
+subprocess.run(
+    [sys.executable, os.path.join(ROOT, "scripts", "gen_font_headers.py"), FONT_DIR], check=True
+)
+
 if sys.platform == "win32":
     extra_compile_args = ["/wd4996"]
     extra_link_args = []
@@ -57,7 +64,6 @@ GFX_SOURCES = [
     os.path.join("src", "gfx_font.c"),
     os.path.join("src", "gfx_bmp565.c"),
     os.path.join("src", "gfx_files.c"),
-    os.path.join("src", "gfx_png.c"),
     os.path.join("src", "gfx_capabilities.c"),
 ]
 
@@ -85,7 +91,7 @@ setup(
         Extension(
             "pygraphics",
             sources=GFX_SOURCES,
-            include_dirs=[os.path.join(ROOT, "src")],
+            include_dirs=[os.path.join(ROOT, "src"), FONT_DIR],
             define_macros=[
                 ("PYGRAPHICS_VERSION", '"%s"' % PYGRAPHICS_VERSION),
                 ("PYGRAPHICS_REVISION", '"%s"' % PYGRAPHICS_REVISION),

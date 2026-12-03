@@ -13,7 +13,7 @@ typedef struct _mp_obj_area_t {
     gfx_area_t area;
 } mp_obj_area_t;
 
-const mp_obj_type_t mp_type_area;
+#include "gfx_types_mp.h"
 
 mp_obj_t gfx_area_mp_from_gfx(const gfx_area_t *a) {
     mp_obj_area_t *out = mp_obj_malloc(mp_obj_area_t, &mp_type_area);
@@ -94,14 +94,16 @@ static mp_obj_t area_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t rhs_
 static void area_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_area_t *self = MP_OBJ_TO_PTR(self_in);
     if (dest[0] == MP_OBJ_NULL) {
-        switch (attr) {
-            case MP_QSTR_x: dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.x); break;
-            case MP_QSTR_y: dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.y); break;
-            case MP_QSTR_w: dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.w); break;
-            case MP_QSTR_h: dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.h); break;
-            default:
-                dest[1] = MP_OBJ_SENTINEL;
-                break;
+        if (attr == MP_QSTR_x) {
+            dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.x);
+        } else if (attr == MP_QSTR_y) {
+            dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.y);
+        } else if (attr == MP_QSTR_w) {
+            dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.w);
+        } else if (attr == MP_QSTR_h) {
+            dest[0] = MP_OBJ_NEW_SMALL_INT(self->area.h);
+        } else {
+            dest[1] = MP_OBJ_SENTINEL;
         }
     }
 }
@@ -203,6 +205,7 @@ static void area_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_
         (int)self->area.x, (int)self->area.y, (int)self->area.w, (int)self->area.h);
 }
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t area_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_contains), MP_ROM_PTR(&area_contains_obj) },
     { MP_ROM_QSTR(MP_QSTR_contains_area), MP_ROM_PTR(&area_contains_area_obj) },
@@ -227,3 +230,4 @@ MP_DEFINE_CONST_OBJ_TYPE(
     iter, area_getiter,
     locals_dict, &area_locals_dict
 );
+#endif

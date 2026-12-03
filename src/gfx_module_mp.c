@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "gfx_png.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,102 +19,100 @@
 #include "gfx_bindings_mp.h"
 #include "gfx_files.h"
 
-#if GFX_ENABLE_MP_VFS
-#include "extmod/vfs.h"
-#include "py/stream.h"
-#endif
-#if GFX_ENABLE_HOST_STDIO
-#include <stdio.h>
-#endif
-#if GFX_MP_HAS_FILE_IO
-#include "py/mperrno.h"
+#if GFX_ENABLE_MP_VFS && !MICROPY_ENABLE_DYNRUNTIME
+#include "py/builtin.h"
 #endif
 
-const mp_obj_type_t mp_type_framebuf;
+#include "gfx_types_mp.h"
 
 /* ------------------------------------------------------------------ */
-/* File I/O backends: VFS (MicroPython filesystem) preferred, host C   */
-/* stdio as a fallback for non-MicroPython/host builds. All raise on   */
-/* error. These are the only places graphics touches a filesystem.     */
+/* Files, the way pngio, jpegio and svgio take them: a path is opened  */
+/* with the built-in open(), the one Python code calls, so it means    */
+/* the same file it would from Python; a bytes-like object is used as  */
+/* it is; anything else is a binary stream, read or written. These    */
+/* are the only places graphics touches a filesystem.                  */
 /* ------------------------------------------------------------------ */
 
-#if GFX_ENABLE_MP_VFS
 /* Build the mode string at runtime rather than via MP_QSTR_rb/MP_QSTR_wb, so
- * we don't mint qstrs that can collide with the frozen-manifest qstr pool. */
-static mp_obj_t gfxmp_vfs_open(const char *path, const char *mode) {
-    mp_obj_t args[2] = { mp_obj_new_str(path, strlen(path)), mp_obj_new_str(mode, strlen(mode)) };
-    return mp_vfs_open(MP_ARRAY_SIZE(args), args, (mp_map_t *)&mp_const_empty_map);
+ * we don't mint qstrs that can collide with the frozen-manifest qstr pool. A
+ * native .mpy can't reach mp_builtin_open, so it looks open() up by name. */
+static mp_obj_t gfxmp_open(mp_obj_t path, const char *mode) {
+    mp_obj_t args[2] = { path, mp_obj_new_str(mode, strlen(mode)) };
+    #if GFX_ENABLE_MP_VFS && !MICROPY_ENABLE_DYNRUNTIME
+    return mp_builtin_open(MP_ARRAY_SIZE(args), args, (mp_map_t *)&mp_const_empty_map);
+    #else
+    return mp_call_function_n_kw(mp_load_global(MP_QSTR_open), MP_ARRAY_SIZE(args), 0, args);
+    #endif
 }
-#endif
 
-mp_obj_t gfxmp_slurp(const char *path) {
-#if GFX_ENABLE_MP_VFS
-    mp_obj_t f = gfxmp_vfs_open(path, "rb");
+static void gfxmp_close(mp_obj_t f) {
+    mp_obj_t dest[2];
+    mp_load_method(f, MP_QSTR_close, dest);
+    mp_call_method_n_kw(0, 0, dest);
+}
+
+mp_obj_t gfxmp_read_source(mp_obj_t source) {
+    mp_buffer_info_t bi;
+    /* A str has the buffer protocol too, so test for a path first. */
+    if (!mp_obj_is_str(source) && mp_get_buffer(source, &bi, MP_BUFFER_READ)) {
+        return source;
+    }
+    mp_obj_t f = source;
+    if (mp_obj_is_str(source)) {
+        f = gfxmp_open(source, "rb");
+    }
     mp_obj_t dest[2];
     mp_load_method(f, MP_QSTR_read, dest);
     mp_obj_t data = mp_call_method_n_kw(0, 0, dest);
-    mp_stream_close(f);
+    if (f != source) {
+        gfxmp_close(f);
+    }
     return data;
-#elif GFX_ENABLE_HOST_STDIO
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        mp_raise_OSError(MP_ENOENT);
-    }
-    fseek(fp, 0, SEEK_END);
-    long n = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (n < 0) {
-        fclose(fp);
-        mp_raise_OSError(MP_EIO);
-    }
-    vstr_t v;
-    vstr_init_len(&v, (size_t)n);
-    if (n > 0 && fread(v.buf, 1, (size_t)n, fp) != (size_t)n) {
-        fclose(fp);
-        vstr_clear(&v);
-        mp_raise_OSError(MP_EIO);
-    }
-    fclose(fp);
-    mp_obj_t data = mp_obj_new_bytes((const byte *)v.buf, v.len);
-    vstr_clear(&v);
-    return data;
-#else
-    (void)path;
-    mp_raise_NotImplementedError(MP_ERROR_TEXT("file I/O is not supported on this build"));
-#endif
 }
 
-void gfxmp_spew(const char *path, mp_obj_t data) {
-#if GFX_ENABLE_MP_VFS
-    mp_obj_t f = gfxmp_vfs_open(path, "wb");
+void gfxmp_write_target(mp_obj_t target, mp_obj_t data) {
+    mp_obj_t f = mp_obj_is_str(target) ? gfxmp_open(target, "wb") : target;
     mp_obj_t dest[3];
     mp_load_method(f, MP_QSTR_write, dest);
     dest[2] = data;
     mp_call_method_n_kw(1, 0, dest);
-    mp_stream_close(f);
-#elif GFX_ENABLE_HOST_STDIO
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
-    FILE *fp = fopen(path, "wb");
-    if (!fp) {
-        mp_raise_OSError(MP_ENOENT);
+    if (f != target) {
+        gfxmp_close(f);
     }
-    if (bi.len) {
-        fwrite(bi.buf, 1, bi.len, fp);
-    }
-    fclose(fp);
-#else
-    (void)path;
-    (void)data;
-    mp_raise_NotImplementedError(MP_ERROR_TEXT("file I/O is not supported on this build"));
-#endif
 }
 
-mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind) {
-    mp_obj_t data = gfxmp_slurp(path);
+/* pngio, which OmniPython firmware has built in; pygraphics has no PNG code
+ * of its own. A missing pngio raises its own ImportError. */
+static mp_obj_t gfxmp_pngio(void) {
+    return mp_import_name(MP_QSTR_pngio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+}
+
+/* A PNG's bytes to an RGB565 FrameBuffer, decoded by pngio. */
+static mp_obj_t gfxmp_png_load(mp_obj_t data) {
+    mp_obj_t dec = mp_call_function_0(mp_load_attr(gfxmp_pngio(), MP_QSTR_PngDecoder));
+    mp_obj_t dest[3];
+    mp_load_method(dec, MP_QSTR_open, dest);
+    dest[2] = data;
+    mp_call_method_n_kw(1, 0, dest);
+    mp_int_t w = mp_obj_get_int(mp_load_attr(dec, MP_QSTR_width));
+    mp_int_t h = mp_obj_get_int(mp_load_attr(dec, MP_QSTR_height));
+    size_t len = (size_t)w * (size_t)h * 2;
+    mp_obj_t buf = mp_obj_new_bytearray_by_ref(len, m_new(uint8_t, len));
+    mp_load_method(dec, MP_QSTR_decode, dest);
+    dest[2] = buf;
+    mp_call_method_n_kw(1, 0, dest);
+    mp_obj_t args[4] = { buf, mp_obj_new_int(w), mp_obj_new_int(h), mp_obj_new_int(GFX_RGB565) };
+    return framebuf_make_new_helper(4, args, MP_BUFFER_WRITE, NULL);
+}
+
+mp_obj_t gfxmp_load_framebuffer(mp_obj_t source, int expect_kind) {
+    mp_obj_t data = gfxmp_read_source(source);
     mp_buffer_info_t bi;
     mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
     const uint8_t *bytes = (const uint8_t *)bi.buf;
+    if (expect_kind == GFXMP_ANY && gfx_image_is_png(bytes, bi.len)) {
+        return gfxmp_png_load(data);
+    }
     if (expect_kind != GFXMP_ANY && bi.len >= 2) {
         int ok = 1;
         if (expect_kind == GFXMP_PBM) {
@@ -148,98 +145,74 @@ mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind) {
     return framebuf_make_new_helper(4, tuple, MP_BUFFER_WRITE, NULL);
 }
 
-/* PNG bytes for fb through pngio, which OmniPython firmware has built in;
- * pygraphics has no PNG encoder of its own. */
+/* fb's pixels as PNG bytes, encoded by pngio. */
 static mp_obj_t gfxmp_png_bytes(const gfx_fb_t *fb) {
-    int fmt;
-    const uint8_t *buf;
-    size_t len;
-    uint8_t *owned;
-    if (gfx_png_source(fb, &fmt, &buf, &len, &owned) < 0) {
+    int fmt = gfx_image_pngio_format(fb->format);
+    if (fmt < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("PNG save not supported for this framebuffer format"));
     }
-    mp_obj_t png = mp_const_none;
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        mp_obj_t mod = mp_import_name(MP_QSTR_pngio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
-        mp_obj_t enc = mp_call_function_0(mp_load_attr(mod, MP_QSTR_PngEncoder));
-        mp_obj_t args[7];
-        mp_load_method(enc, MP_QSTR_encode, args);
-        args[2] = mp_obj_new_bytearray_by_ref(len, (void *)buf);
-        args[3] = MP_OBJ_NEW_SMALL_INT(fb->width);
-        args[4] = MP_OBJ_NEW_SMALL_INT(fb->height);
-        args[5] = MP_OBJ_NEW_QSTR(MP_QSTR_format);
-        args[6] = MP_OBJ_NEW_SMALL_INT(fmt);
-        png = mp_call_method_n_kw(3, 1, args);
-        nlr_pop();
-    } else {
-        gfx_png_release(owned);
-        if (mp_obj_exception_match(MP_OBJ_FROM_PTR(nlr.ret_val), MP_OBJ_FROM_PTR(&mp_type_ImportError))) {
-            mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("saving PNG needs pngio (omnipython-builds modules/pngio)"));
-        }
-        nlr_jump(nlr.ret_val);
-    }
-    gfx_png_release(owned);
-    return png;
+    mp_obj_t enc = mp_call_function_0(mp_load_attr(gfxmp_pngio(), MP_QSTR_PngEncoder));
+    mp_obj_t args[7];
+    mp_load_method(enc, MP_QSTR_encode, args);
+    args[2] = mp_obj_new_bytearray_by_ref(gfx_image_pngio_len(fb->format, fb->width, fb->height), fb->buf);
+    args[3] = MP_OBJ_NEW_SMALL_INT(fb->width);
+    args[4] = MP_OBJ_NEW_SMALL_INT(fb->height);
+    args[5] = MP_OBJ_NEW_QSTR(MP_QSTR_format);
+    args[6] = MP_OBJ_NEW_SMALL_INT(fmt);
+    return mp_call_method_n_kw(3, 1, args);
 }
 
-/* Append the codec's file extension to `path` (into out_path) unless already
- * present, then encode `fb` and write it. Raises on unsupported format. */
-void gfxmp_save_framebuffer(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len) {
-    /* PNG for a ".png" name or an RGB888 framebuffer: the rule every saver
-     * shares (gfx_png_wanted), as the pure-Python save_image does. */
-    if (gfx_png_wanted(fb, path)) {
-        size_t plen = strlen(path);
-        int named_png = gfx_png_named(path);
-        size_t need = named_png ? plen : plen + 4;
-        if (need + 1 > out_path_len) {
-            mp_raise_ValueError(MP_ERROR_TEXT("Path too long"));
-        }
-        memcpy(out_path, path, plen);
-        if (named_png) {
-            out_path[plen] = '\0';
-        } else {
-            memcpy(out_path + plen, ".png", 5);
-        }
-        gfxmp_spew(out_path, gfxmp_png_bytes(fb));
-        return;
+/* fb encoded as a save to `path` writes it (NULL: a stream, which has no name
+ * to ask for PNG). */
+static mp_obj_t gfxmp_encode(const gfx_fb_t *fb, const char *path) {
+    if (gfx_image_png_wanted(fb->format, path)) {
+        return gfxmp_png_bytes(fb);
     }
-
     size_t enc_len;
-    const char *ext;
-    if (gfx_image_encoded_size(fb, &enc_len, &ext) < 0) {
+    if (gfx_image_encoded_size(fb, &enc_len, NULL) < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("Cannot encode this framebuffer format"));
     }
-
-    /* Build out_path = path, appending ".<ext>" unless it already ends with it. */
-    size_t plen = strlen(path);
-    size_t elen = strlen(ext);
-    int has_ext = 0;
-    if (plen > elen + 1 && path[plen - elen - 1] == '.'
-        && memcmp(path + plen - elen, ext, elen) == 0) {
-        has_ext = 1;
-    }
-    size_t need = has_ext ? plen : plen + 1 + elen;
-    if (need + 1 > out_path_len) {
-        mp_raise_ValueError(MP_ERROR_TEXT("Path too long"));
-    }
-    memcpy(out_path, path, plen);
-    if (has_ext) {
-        out_path[plen] = '\0';
-    } else {
-        out_path[plen] = '.';
-        memcpy(out_path + plen + 1, ext, elen);
-        out_path[plen + 1 + elen] = '\0';
-    }
-
     uint8_t *enc = m_new(uint8_t, enc_len);
     size_t written = 0;
     if (gfx_image_encode(fb, enc, enc_len, &written) < 0) {
         m_del(uint8_t, enc, enc_len);
         mp_raise_ValueError(MP_ERROR_TEXT("Image encode failed"));
     }
-    mp_obj_t buf = mp_obj_new_bytearray_by_ref(written, enc);
-    gfxmp_spew(out_path, buf);
+    return mp_obj_new_bytearray_by_ref(written, enc);
+}
+
+mp_obj_t gfxmp_save_framebuffer(const gfx_fb_t *fb, mp_obj_t target) {
+    if (!mp_obj_is_str(target)) {
+        gfxmp_write_target(target, gfxmp_encode(fb, NULL));
+        return mp_const_none;
+    }
+    /* A path gets the format's extension unless it already ends with it. */
+    const char *path = mp_obj_str_get_str(target);
+    const char *ext = "png";
+    int has_ext;
+    size_t plen = strlen(path);
+    if (gfx_image_png_wanted(fb->format, path)) {
+        has_ext = gfx_image_png_named(path);
+    } else {
+        if (gfx_image_encoded_size(fb, NULL, &ext) < 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("Cannot encode this framebuffer format"));
+        }
+        size_t elen = strlen(ext);
+        has_ext = plen > elen + 1 && path[plen - elen - 1] == '.'
+            && memcmp(path + plen - elen, ext, elen) == 0;
+    }
+    if (!has_ext) {
+        size_t elen = strlen(ext);
+        char *named = m_new(char, plen + elen + 2);
+        memcpy(named, path, plen);
+        named[plen] = '.';
+        memcpy(named + plen + 1, ext, elen + 1);
+        target = mp_obj_new_str(named, plen + elen + 1);
+        m_del(char, named, plen + elen + 2);
+        path = mp_obj_str_get_str(target);
+    }
+    gfxmp_write_target(target, gfxmp_encode(fb, path));
+    return target;
 }
 
 static mp_obj_framebuf_t *framebuf_from_obj(mp_obj_t obj) {
@@ -306,7 +279,7 @@ mp_obj_t gfx_area_mp_result(mp_obj_t canvas, const gfx_area_t *a) {
 }
 
 static mp_obj_t framebuf_from_file_fun(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_ANY);
+    return gfxmp_load_framebuffer(path_in, GFXMP_ANY);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(framebuf_from_file_fun_obj, framebuf_from_file_fun);
 static MP_DEFINE_CONST_STATICMETHOD_OBJ(framebuf_from_file_obj, MP_ROM_PTR(&framebuf_from_file_fun_obj));
@@ -375,7 +348,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_vline_obj, 5, 5, framebuf_vl
 
 static mp_obj_t framebuf_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -398,7 +371,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_rect_obj, 6, framebuf_rect);
 
 static mp_obj_t framebuf_round_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -422,7 +395,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_round_rect_obj, 7, framebuf_round_rec
 
 static mp_obj_t framebuf_circle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -454,7 +427,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_line_obj, 6, 6, framebuf_lin
 
 static mp_obj_t framebuf_ellipse(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_rx, ARG_ry, ARG_c, ARG_fill_pos, ARG_mask_pos, ARG_f, ARG_fill, ARG_m };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -481,7 +454,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_ellipse_obj, 6, framebuf_ellipse);
 #if MICROPY_PY_ARRAY
 static mp_obj_t framebuf_poly(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_coords, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -527,7 +500,7 @@ static void get_readonly_framebuffer(mp_obj_t arg, mp_obj_framebuf_t *rofb) {
 
 static mp_obj_t framebuf_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -603,11 +576,42 @@ static mp_obj_t framebuf_blit_alpha(size_t n_args, const mp_obj_t *args_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_blit_alpha_obj, 7, 7, framebuf_blit_alpha);
 
+/* The pure-Python package does int(deg * (256 / 360)) and
+ * int(rad * 40.74366543152521). Doing the same arithmetic through the
+ * interpreter gives the same steps on every port, float or double, and keeps
+ * floating point out of the C. */
+#if MICROPY_PY_BUILTINS_FLOAT || MICROPY_ENABLE_DYNRUNTIME
+static int gfxmp_scale_to_u(mp_obj_t angle, mp_obj_t scale) {
+    mp_obj_t u = mp_binary_op(MP_BINARY_OP_MULTIPLY, angle, scale);
+    return mp_obj_get_int(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_int), u));
+}
+
+int gfxmp_deg_to_u(mp_obj_t deg) {
+    return gfxmp_scale_to_u(deg,
+        mp_binary_op(MP_BINARY_OP_TRUE_DIVIDE, MP_OBJ_NEW_SMALL_INT(256), MP_OBJ_NEW_SMALL_INT(360)));
+}
+
+int gfxmp_rad_to_u(mp_obj_t rad) {
+    static const char scale[] = "40.74366543152521";
+    mp_obj_t text = mp_obj_new_str(scale, sizeof(scale) - 1);
+    return gfxmp_scale_to_u(rad, mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_float), text));
+}
+#else
+/* No float objects: angles are whole degrees or radians. */
+int gfxmp_deg_to_u(mp_obj_t deg) {
+    return (int)(mp_obj_get_int(deg) * 256 / 360);
+}
+
+int gfxmp_rad_to_u(mp_obj_t rad) {
+    return (int)((long long)mp_obj_get_int(rad) * 4074366543LL / 100000000LL);
+}
+#endif
+
 static mp_obj_t framebuf_arc(size_t n_args, const mp_obj_t *args_in) {
     (void)n_args;
     mp_obj_framebuf_t *self = framebuf_from_obj(args_in[0]);
     gfx_area_t area = gfx_shapes_arc(&self->canvas, mp_obj_get_int(args_in[1]), mp_obj_get_int(args_in[2]),
-        mp_obj_get_int(args_in[3]), GFX_OBJ_GET_FLOAT(args_in[4]), GFX_OBJ_GET_FLOAT(args_in[5]),
+        mp_obj_get_int(args_in[3]), gfxmp_deg_to_u(args_in[4]), gfxmp_deg_to_u(args_in[5]),
         mp_obj_get_int(args_in[6]));
     return framebuf_area(self, &area);
 }
@@ -615,7 +619,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_arc_obj, 7, 7, framebuf_arc)
 
 static mp_obj_t framebuf_triangle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x0, ARG_y0, ARG_x1, ARG_y1, ARG_x2, ARG_y2, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -641,7 +645,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_triangle_obj, 8, framebuf_triangle);
 
 static mp_obj_t framebuf_gradient_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c1, ARG_c2_pos, ARG_vert_pos, ARG_c2, ARG_vertical };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -667,7 +671,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_gradient_rect_obj, 6, framebuf_gradie
 
 static mp_obj_t framebuf_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_points, ARG_x, ARG_y, ARG_color, ARG_angle_pos, ARG_cx_pos, ARG_cy_pos, ARG_angle, ARG_center_x, ARG_center_y };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -704,11 +708,12 @@ static mp_obj_t framebuf_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *
         points[i * 2 + 1] = mp_obj_get_int(pitems[1]);
     }
     mp_obj_t angle_obj = (n_args > 5) ? parsed[ARG_angle_pos].u_obj : parsed[ARG_angle].u_obj;
-    float angle = GFX_OBJ_GET_FLOAT(angle_obj);
+    int rotate = mp_obj_is_true(angle_obj);
+    int angle_u = rotate ? gfxmp_rad_to_u(angle_obj) : 0;
     int cx = (n_args > 6) ? parsed[ARG_cx_pos].u_int : parsed[ARG_center_x].u_int;
     int cy = (n_args > 7) ? parsed[ARG_cy_pos].u_int : parsed[ARG_center_y].u_int;
     gfx_area_t area = gfx_shapes_polygon(&self->canvas, points, len, parsed[ARG_x].u_int,
-        parsed[ARG_y].u_int, parsed[ARG_color].u_int, angle, cx, cy);
+        parsed[ARG_y].u_int, parsed[ARG_color].u_int, rotate, angle_u, cx, cy);
     return framebuf_area(self, &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_polygon_obj, 5, framebuf_polygon);
@@ -716,7 +721,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_polygon_obj, 5, framebuf_polygon);
 /* Shared textN helper: height fixed; accepts c=/scale=/inverted=/font_data=. */
 static mp_obj_t framebuf_text_height(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args, int height) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -749,7 +754,7 @@ static mp_obj_t framebuf_text_height(size_t n_args, const mp_obj_t *args, mp_map
 
 static mp_obj_t framebuf_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -808,42 +813,32 @@ static MP_DEFINE_CONST_FUN_OBJ_3(framebuf_scroll_obj, framebuf_scroll);
 
 static mp_obj_t framebuf_save(size_t n_args, const mp_obj_t *args) {
     mp_obj_framebuf_t *self = framebuf_from_obj(args[0]);
-    const char *path = n_args >= 2 ? mp_obj_str_get_str(args[1]) : "screenshot";
-    char out_path[256];
-    gfxmp_save_framebuffer(&self->fb, path, out_path, sizeof(out_path));
-    return mp_obj_new_str(out_path, strlen(out_path));
+    return gfxmp_save_framebuffer(&self->fb, n_args >= 2 ? args[1] : MP_OBJ_NEW_QSTR(MP_QSTR_screenshot));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_save_obj, 1, 2, framebuf_save);
 
 static void framebuf_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_framebuf_t *self = framebuf_from_obj(self_in);
     if (dest[0] == MP_OBJ_NULL) {
-        switch (attr) {
-            case MP_QSTR_buffer:
-                dest[0] = self->buf_obj;
-                break;
-            case MP_QSTR_width:
-                dest[0] = mp_obj_new_int(self->fb.width);
-                break;
-            case MP_QSTR_height:
-                dest[0] = mp_obj_new_int(self->fb.height);
-                break;
-            case MP_QSTR_format:
-                dest[0] = mp_obj_new_int(self->fb.format);
-                break;
-            case MP_QSTR_color_depth:
-                dest[0] = mp_obj_new_int(gfx_fb_color_depth(self->fb.format));
-                break;
-            case MP_QSTR_areas:
-                dest[0] = mp_obj_new_bool(self->areas);
-                break;
-            default:
-                dest[1] = MP_OBJ_SENTINEL;
-                break;
+        if (attr == MP_QSTR_buffer) {
+            dest[0] = self->buf_obj;
+        } else if (attr == MP_QSTR_width) {
+            dest[0] = mp_obj_new_int(self->fb.width);
+        } else if (attr == MP_QSTR_height) {
+            dest[0] = mp_obj_new_int(self->fb.height);
+        } else if (attr == MP_QSTR_format) {
+            dest[0] = mp_obj_new_int(self->fb.format);
+        } else if (attr == MP_QSTR_color_depth) {
+            dest[0] = mp_obj_new_int(gfx_fb_color_depth(self->fb.format));
+        } else if (attr == MP_QSTR_areas) {
+            dest[0] = mp_obj_new_bool(self->areas);
+        } else {
+            dest[1] = MP_OBJ_SENTINEL;
         }
     }
 }
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t framebuf_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_from_file), MP_ROM_PTR(&framebuf_from_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&framebuf_fill_obj) },
@@ -885,3 +880,4 @@ MP_DEFINE_CONST_OBJ_TYPE(
     buffer, framebuf_get_buffer,
     locals_dict, &framebuf_locals_dict
 );
+#endif

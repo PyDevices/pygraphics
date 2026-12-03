@@ -53,12 +53,4 @@ static inline void gfx_sin_cos_u(int u, int *s, int *c) {
     *c = gfx_sin_q15[(i + 64u) & 255u];
 }
 
-static inline void gfx_sin_cos_deg(float deg, int *s, int *c) {
-    gfx_sin_cos_u((int)(deg * GFX_DEG_TO_U), s, c);
-}
-
-static inline void gfx_sin_cos_rad(float rad, int *s, int *c) {
-    gfx_sin_cos_u((int)(rad * GFX_RAD_TO_U), s, c);
-}
-
 #endif

@@ -23,14 +23,28 @@ print(grey.save("ramp"))         # ramp.pgm
 list of formats and file types is under [Formats](../reference/formats.md#which-file-each-format-saves-as).
 
 A name ending in `.png` saves an `RGB565`, `GS8` or `MONO_HLSB` picture as
-PNG. PNG needs the `pngio` module: OmniPython firmware has it built in, and on
-CPython it comes with the `omnipython-desktop` package and needs Pillow.
-Without it, saving a PNG raises an `ImportError` that says what to install.
+PNG; a `MONO_HLSB` one becomes a one-bit PNG. PNG is the `pngio` module's
+work: OmniPython firmware has it built in, and on CPython it comes with the
+`omnipython-desktop` package and needs Pillow. Without it, saving or loading
+a PNG raises an `ImportError`.
+
+`save()` also takes a binary stream instead of a name, and then returns
+`None`. With no name to go by, it writes the type that fits the format, so
+only `RGB888` writes PNG:
+
+```python
+import io
+
+out = io.BytesIO()
+grey.save(out)
+print(out.getvalue()[:2])        # b'P5'
+```
 
 ## Load a picture
 
-`load_image(path)` reads a BMP, PGM or PBM file, works out which from the
-file itself, and returns a `FrameBuffer`:
+`load_image(path)` reads a BMP, PGM, PBM or PNG file, works out which from
+the file itself, and returns a `FrameBuffer`. A PNG comes back as `RGB565`,
+decoded by `pngio`:
 
 ```python
 import pygraphics
@@ -39,6 +53,11 @@ sky = pygraphics.load_image("sky.bmp")
 print(sky.width, sky.height)      # 64 64
 fb.blit(sky, 0, 0)
 ```
+
+Instead of a path, `load_image` takes the file's bytes, or a binary stream
+it reads to the end, the way `pngio`, `jpegio` and `svgio` do. So do
+`bmp_to_framebuffer`, `pbm_to_framebuffer`, `pgm_to_framebuffer` and
+`FrameBuffer.from_file`.
 
 The whole image goes into memory. BMP files must be 16-bit RGB565, which is
 what GIMP writes when you export as BMP with "R5 G6 B5" under advanced

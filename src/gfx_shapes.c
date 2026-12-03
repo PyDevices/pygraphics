@@ -692,9 +692,7 @@ gfx_area_t gfx_shapes_triangle(const gfx_canvas_t *canvas, int x0, int y0, int x
     return gfx_area_from_rect(left, top, right - left, bottom - top);
 }
 
-gfx_area_t gfx_shapes_arc(const gfx_canvas_t *canvas, int x, int y, int r, float a0, float a1, int c) {
-    int u0 = (int)(a0 * GFX_DEG_TO_U);
-    int u1 = (int)(a1 * GFX_DEG_TO_U);
+gfx_area_t gfx_shapes_arc(const gfx_canvas_t *canvas, int x, int y, int r, int u0, int u1, int c) {
     int s0, c0;
     gfx_sin_cos_u(u0, &s0, &c0);
     int x0 = x + ((r * c0) >> 15);
@@ -889,7 +887,7 @@ gfx_area_t gfx_shapes_blit_transparent(const gfx_canvas_t *canvas, const void *b
     return gfx_area_from_rect(x, y, w, h);
 }
 
-gfx_area_t gfx_shapes_polygon(const gfx_canvas_t *canvas, const int *points, size_t n_points, int x, int y, int color, float angle, int center_x, int center_y) {
+gfx_area_t gfx_shapes_polygon(const gfx_canvas_t *canvas, const int *points, size_t n_points, int x, int y, int color, int rotate, int angle_u, int center_x, int center_y) {
     if (n_points < 3) {
         return gfx_area_from_rect(0, 0, 0, 0);
     }
@@ -898,13 +896,13 @@ gfx_area_t gfx_shapes_polygon(const gfx_canvas_t *canvas, const int *points, siz
         return gfx_area_from_rect(0, 0, 0, 0);
     }
     int sin_a = 0, cos_a = 32767;
-    if (angle != 0.0f) {
-        gfx_sin_cos_rad(angle, &sin_a, &cos_a);
+    if (rotate) {
+        gfx_sin_cos_u(angle_u, &sin_a, &cos_a);
     }
     for (size_t i = 0; i < n_points; i++) {
         int px = points[i * 2];
         int py = points[i * 2 + 1];
-        if (angle != 0.0f) {
+        if (rotate) {
             int dx = px - center_x;
             int dy = py - center_y;
             rx[i] = x + center_x + ((dx * cos_a - dy * sin_a) >> 15);

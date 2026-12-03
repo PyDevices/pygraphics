@@ -208,6 +208,10 @@ class Font:
         # will have a height of 14 pixels.  If height is specified it will override
         # the height in the font file name.
         self.font_data = font_data or _font_blob(height if height is not None else _DEFAULT_FONT_HEIGHT)
+        if not isinstance(self.font_data, (str, memoryview)):
+            # glyph bytes, or a binary stream read to the end
+            data = self.font_data
+            self.font_data = memoryview(data.read() if hasattr(data, "read") else data)
 
         # Note that only fonts up to 8 pixels wide are currently supported.
         self._font_width = 8
@@ -394,15 +398,20 @@ class Font:
         The last line is `FONT = memoryview(_FONT)`.
 
         Args:
-            filename (str): The path to save the file to.
+            filename (str): The path to save the file to, or a binary stream to write to.
         """
         if not self._cache:
             raise RuntimeError("Font data not cached, cannot export")
         mv = memoryview(self._cache)
-        with open(filename, "w") as f:
-            f.write("_FONT =\\\n")
-            for i in range(256):
-                f.write("b'")
-                f.writelines(f"\\x{mv[(i * self.height) + j]:02x}" for j in range(self.height))
-                f.write("'\\\n")
-            f.write("\nFONT = memoryview(_FONT)\n")
+        lines = ["_FONT =\\\n"]
+        for i in range(256):
+            lines.append("b'")
+            lines.extend(f"\\x{mv[(i * self.height) + j]:02x}" for j in range(self.height))
+            lines.append("'\\\n")
+        lines.append("\nFONT = memoryview(_FONT)\n")
+        text = "".join(lines)
+        if isinstance(filename, str):
+            with open(filename, "w") as f:
+                f.write(text)
+        else:
+            filename.write(text.encode())

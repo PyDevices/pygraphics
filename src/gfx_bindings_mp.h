@@ -32,22 +32,24 @@ enum {
     GFXMP_BMP,
 };
 
-/* Shared file-I/O helpers (implemented in gfx_module_mp.c). All raise a Python
- * exception on failure rather than returning an error code. */
-mp_obj_t gfxmp_slurp(const char *path);              /* whole file -> bytes/bytearray */
-void gfxmp_spew(const char *path, mp_obj_t data);    /* write a buffer object to file */
-mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind); /* -> FrameBuffer */
-void gfxmp_save_framebuffer(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len);
+/* Shared file helpers (implemented in gfx_module_mp.c), taking files the way
+ * pngio, jpegio and svgio do. All raise a Python exception on failure. */
+/* A path, read whole; a bytes-like object, as it is; or a binary stream, read
+ * to the end. */
+mp_obj_t gfxmp_read_source(mp_obj_t source);
+/* Write a buffer object to a path, or to a binary stream. */
+void gfxmp_write_target(mp_obj_t target, mp_obj_t data);
+/* An image (PBM, PGM, BMP, or PNG through pngio for GFXMP_ANY) -> FrameBuffer. */
+mp_obj_t gfxmp_load_framebuffer(mp_obj_t source, int expect_kind);
+/* Save fb to a path (given the format's extension unless it has it; returns
+ * the path written) or a binary stream (returns None). */
+mp_obj_t gfxmp_save_framebuffer(const gfx_fb_t *fb, mp_obj_t target);
 
-/* mp_obj_get_float() is only declared on ports that enable float objects
- * (MICROPY_PY_BUILTINS_FLOAT). The shape APIs take C floats regardless, so on
- * float-less ports fall back to integer conversion: angle-taking primitives
- * still work with integer degrees instead of failing to link/compile. */
-#if MICROPY_PY_BUILTINS_FLOAT
-#define GFX_OBJ_GET_FLOAT(o) ((float)mp_obj_get_float(o))
-#else
-#define GFX_OBJ_GET_FLOAT(o) ((float)mp_obj_get_int(o))
-#endif
+/* Degrees (arc) or radians (polygon) to the 1/256-turn steps the sine table
+ * uses, computed as the pure-Python package computes them, so both draw the
+ * same pixels on every port. */
+int gfxmp_deg_to_u(mp_obj_t deg);
+int gfxmp_rad_to_u(mp_obj_t rad);
 
 typedef struct _mp_obj_framebuf_t {
     mp_obj_base_t base;
@@ -60,14 +62,11 @@ typedef struct _mp_obj_framebuf_t {
 
 mp_obj_t framebuf_make_new_helper(size_t n_args, const mp_obj_t *args_in, unsigned int buf_flags, mp_obj_framebuf_t *o);
 
-extern const mp_obj_type_t mp_type_framebuf;
+#include "gfx_types_mp.h"
 
 /* What a drawing call on canvas returns: a new Area, or None when canvas is a
  * FrameBuffer made with areas=False, so drawing makes no garbage. */
 mp_obj_t gfx_area_mp_result(mp_obj_t canvas, const gfx_area_t *a);
-extern const mp_obj_type_t mp_type_draw;
-extern const mp_obj_type_t mp_type_font;
-extern const mp_obj_type_t mp_type_bmp565;
 
 typedef struct _mp_obj_bmp565_t {
     mp_obj_base_t base;

@@ -11,34 +11,46 @@
 #include <stdlib.h>
 #endif
 
+/* The three built-in fonts. A firmware build compiles them in, from headers
+ * the build generates from lib/pygraphics/_font_8x*.py. A native .mpy would
+ * carry them as constant data, which lands in RAM, so it takes the same Python
+ * files' bytes at run time instead (gfx_font_python_data). */
+#if GFX_BUILTIN_FONTS
 #include "font_8x8.h"
 #include "font_8x14.h"
 #include "font_8x16.h"
+#endif
 
-static gfx_font_t default_font8;
-static gfx_font_t default_font14;
-static gfx_font_t default_font16;
-static int defaults_ready;
+/* File-scope state. A native .mpy can't take the address of static zeroed
+ * storage, so its build defines GFX_FILE_STATE as nothing. */
+#ifndef GFX_FILE_STATE
+#define GFX_FILE_STATE static
+#endif
 
-static void ensure_defaults(void) {
-    if (defaults_ready) {
-        return;
+GFX_FILE_STATE gfx_font_t default_font8;
+GFX_FILE_STATE gfx_font_t default_font14;
+GFX_FILE_STATE gfx_font_t default_font16;
+
+/* The built-in font of a height (14, 16, else 8), loaded on first use. */
+static const gfx_font_t *default_font(int height) {
+    gfx_font_t *font = height == 14 ? &default_font14 : height == 16 ? &default_font16 : &default_font8;
+    if (font->data == NULL) {
+        int h = height == 14 || height == 16 ? height : 8;
+        const uint8_t *data;
+        size_t len;
+        #if GFX_BUILTIN_FONTS
+        data = h == 14 ? font_8x14 : h == 16 ? font_8x16 : font_8x8;
+        len = h == 14 ? FONT_8X14_LEN : h == 16 ? FONT_8X16_LEN : FONT_8X8_LEN;
+        #else
+        gfx_font_python_data(h, &data, &len);
+        #endif
+        gfx_font_init_from_data(font, data, len, h);
     }
-    gfx_font_init_from_data(&default_font8, font_8x8, FONT_8X8_LEN, 8);
-    gfx_font_init_from_data(&default_font14, font_8x14, FONT_8X14_LEN, 14);
-    gfx_font_init_from_data(&default_font16, font_8x16, FONT_8X16_LEN, 16);
-    defaults_ready = 1;
+    return font;
 }
 
 void gfx_font_init_default(gfx_font_t *font, int height) {
-    ensure_defaults();
-    if (height == 14) {
-        *font = default_font14;
-    } else if (height == 16) {
-        *font = default_font16;
-    } else {
-        *font = default_font8;
-    }
+    *font = *default_font(height);
 }
 
 void gfx_font_init_from_data(gfx_font_t *font, const uint8_t *data, size_t len, int height) {
@@ -175,16 +187,13 @@ int gfx_font_export(const gfx_font_t *font, const char *filename) {
 #endif /* GFX_ENABLE_HOST_STDIO */
 
 gfx_area_t gfx_font_text8(const gfx_canvas_t *canvas, const char *str, int x0, int y0, int col) {
-    ensure_defaults();
-    return gfx_font_text(canvas, &default_font8, str, x0, y0, col, 1, 0);
+    return gfx_font_text(canvas, default_font(8), str, x0, y0, col, 1, 0);
 }
 
 gfx_area_t gfx_font_text14(const gfx_canvas_t *canvas, const char *str, int x0, int y0, int col) {
-    ensure_defaults();
-    return gfx_font_text(canvas, &default_font14, str, x0, y0, col, 1, 0);
+    return gfx_font_text(canvas, default_font(14), str, x0, y0, col, 1, 0);
 }
 
 gfx_area_t gfx_font_text16(const gfx_canvas_t *canvas, const char *str, int x0, int y0, int col) {
-    ensure_defaults();
-    return gfx_font_text(canvas, &default_font16, str, x0, y0, col, 1, 0);
+    return gfx_font_text(canvas, default_font(16), str, x0, y0, col, 1, 0);
 }

@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Load and save ``FrameBuffer`` images (PBM, PGM, RGB565 BMP) and export modules."""
+"""Load and save ``FrameBuffer`` images (PBM, PGM, RGB565 BMP, and PNG through
+``pngio``) and export modules."""
+
+import io
 
 from ._bmp565 import load_bmp565_buffer, read_bmp565_header, write_bmp565_file
 from ._framebuf_plus import (
@@ -25,211 +28,242 @@ _SAVE_FORMATS = {
     RGB888: "png",
 }
 
+# PGM's max value for each greyscale format.
+_PGM_MAX = {GS2_HMSB: 3, GS4_HMSB: 15, GS8: 255}
 
-def _read_header_line(f):
-    """Read one PNM header line, skipping ``#`` comments. Returns bytes without newline."""
-    while True:
-        line = bytearray()
-        while True:
-            b = f.read(1)
-            if not b:
-                raise ValueError("Unexpected end of image header")
-            if b == b"\n":
-                break
-            line.extend(b)
-        if line and line[0] == 35:  # comment
-            continue
-        return bytes(line)
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def _read_exact(f, n):
-    """Allocate an ``n``-byte buffer and fill it from ``f`` (peak ≈ one pixel buffer)."""
-    buf = bytearray(n)
-    # Prefer readinto when available (CPython / most MicroPython ports).
-    readinto = getattr(f, "readinto", None)
-    if readinto is not None:
-        mv = memoryview(buf)
-        got = 0
-        while got < n:
-            nread = readinto(mv[got:])
-            if not nread:
-                raise ValueError("Truncated image pixel data")
-            got += nread
-        return buf
-    data = f.read(n)
-    if data is None or len(data) != n:
-        raise ValueError("Truncated image pixel data")
-    buf[:] = data
-    return buf
+def _read_source(source):
+    """The whole of ``source`` as bytes, taken the way ``pngio``, ``jpegio`` and
+    ``svgio`` take one: a path is opened and read, a bytes-like object is used as
+    it is, and anything else is a binary stream, read to the end."""
+    if isinstance(source, str):
+        with open(source, "rb") as f:
+            return f.read()
+    if hasattr(source, "read"):
+        return source.read()
+    return source
 
 
-def load_image(filename):
-    """Load a ``FrameBuffer`` from a PBM, PGM, or RGB565 BMP file."""
-    with open(filename, "rb") as f:
-        header = f.read(2)
-    if header == b"P4":
-        return pbm_to_framebuffer(filename)
-    if header == b"P5":
-        return pgm_to_framebuffer(filename)
-    if header == b"BM":
-        return bmp_to_framebuffer(filename)
-    raise ValueError(f"Unsupported image file {filename!r} (header {header!r})")
+def _write_target(target, data):
+    """Write ``data`` to a path, or to a binary stream."""
+    if isinstance(target, str):
+        with open(target, "wb") as f:
+            f.write(data)
+    else:
+        target.write(data)
 
 
-def _save_png(fb, filename):
-    """PNG through pngio: MicroPython's built-in module, or on CPython
-    omnipython-desktop's, over Pillow. pygraphics has no PNG encoder of its own."""
+def _pngio():
     try:
         import pngio
     except ImportError:
         raise ImportError(
-            "saving PNG needs pngio: OmniPython firmware has it built in; "
+            "PNG needs pngio: OmniPython firmware has it built in; "
             "on CPython install omnipython-desktop and Pillow (pip install pillow)"
         ) from None
-    w, h = fb.width, fb.height
-    if fb.format == RGB565:
-        fmt, buf = pngio.RGB565, fb.buffer
-    elif fb.format == RGB888:
-        fmt, buf = pngio.RGB888, fb.buffer
-    elif fb.format == GS8:
-        fmt, buf = pngio.GS8, fb.buffer
-    elif fb.format == MONO_HLSB:
-        # one bit a pixel, widened to grey
-        fmt, buf, row = pngio.GS8, bytearray(w * h), (w + 7) // 8
-        src = fb.buffer
-        for y in range(h):
-            for x in range(w):
-                if (src[y * row + (x >> 3)] >> (7 - (x & 7))) & 1:
-                    buf[y * w + x] = 255
+    return pngio
+
+
+def _header_line(data, i):
+    """One PNM header line from ``data[i:]``, skipping ``#`` comments: the line
+    without its newline, and where the next one starts."""
+    n = len(data)
+    while True:
+        end = i
+        while end < n and data[end] != 10:
+            end += 1
+        if end >= n:
+            raise ValueError("Unexpected end of image header")
+        line = bytes(data[i:end])
+        i = end + 1
+        if line and line[0] == 35:  # comment
+            continue
+        return line, i
+
+
+def _pixels(data, i, n):
+    """A writable copy of ``n`` pixel bytes from ``data[i:]``."""
+    if len(data) < i + n:
+        raise ValueError("Truncated image pixel data")
+    return bytearray(memoryview(data)[i : i + n])
+
+
+def _load_pbm(data):
+    if bytes(data[:3]) != b"P4\n":
+        raise ValueError("Invalid PBM file")
+    dims, i = _header_line(data, 3)
+    dims = dims.split()
+    if len(dims) != 2:
+        raise ValueError("Invalid PBM dimensions")
+    width, height = int(dims[0]), int(dims[1])
+    return FrameBuffer(_pixels(data, i, (width + 7) // 8 * height), width, height, MONO_HLSB)
+
+
+def _load_pgm(data):
+    if bytes(data[:3]) != b"P5\n":
+        raise ValueError("Invalid PGM file")
+    dims, i = _header_line(data, 3)
+    dims = dims.split()
+    if len(dims) != 2:
+        raise ValueError("Invalid PGM dimensions")
+    width, height = int(dims[0]), int(dims[1])
+    max_value, i = _header_line(data, i)
+    max_value = int(max_value)
+    if max_value == 3:
+        format = GS2_HMSB
+        array_size = (width + 3) // 4 * height
+    elif max_value == 15:
+        format = GS4_HMSB
+        array_size = (width + 1) // 2 * height
+    elif max_value == 255:
+        format = GS8
+        array_size = width * height
     else:
+        raise ValueError(f"Unsupported max value {max_value}")
+    return FrameBuffer(_pixels(data, i, array_size), width, height, format)
+
+
+def _load_bmp(data):
+    f = io.BytesIO(data)
+    width, height, data_offset = read_bmp565_header(f)
+    buffer = load_bmp565_buffer(f, width, height, data_offset)
+    return FrameBuffer(buffer, width, height, RGB565)
+
+
+def _load_png(data):
+    """An RGB565 ``FrameBuffer`` from a PNG's bytes, decoded by ``pngio``."""
+    decoder = _pngio().PngDecoder()
+    width, height = decoder.open(data)
+    buffer = bytearray(width * height * 2)
+    decoder.decode(buffer)
+    return FrameBuffer(buffer, width, height, RGB565)
+
+
+def load_image(source):
+    """Load a ``FrameBuffer`` from a PBM, PGM, RGB565 BMP or PNG image.
+
+    PNG is decoded by ``pngio`` into an RGB565 framebuffer.
+
+    Args:
+        source: A path, the file's bytes, or a binary stream to read.
+
+    Returns:
+        FrameBuffer: The loaded image.
+    """
+    data = _read_source(source)
+    header = bytes(data[:2])
+    if header == b"P4":
+        return _load_pbm(data)
+    if header == b"P5":
+        return _load_pgm(data)
+    if header == b"BM":
+        return _load_bmp(data)
+    if bytes(data[:8]) == _PNG_SIGNATURE:
+        return _load_png(data)
+    raise ValueError(f"Unsupported image (header {header!r})")
+
+
+def _png_bytes(fb):
+    """``fb``'s pixels as a PNG, encoded by ``pngio``. pygraphics has no PNG
+    code of its own."""
+    pngio = _pngio()
+    fmt = {RGB565: "RGB565", RGB888: "RGB888", GS8: "GS8", MONO_HLSB: "MONO_HLSB"}.get(fb.format)
+    if fmt is None:
         raise ValueError(f"PNG save not supported for format {fb.format}")
-    data = pngio.PngEncoder().encode(buf, w, h, format=fmt)
-    with open(filename, "wb") as f:
-        f.write(data)
+    return pngio.PngEncoder().encode(fb.buffer, fb.width, fb.height, format=getattr(pngio, fmt))
 
 
-def save_image(fb, filename=None):
+def _encode(fb, png):
+    """``fb`` as the bytes of its file: PNG when ``png``, else PBM, PGM or BMP."""
+    if png:
+        return _png_bytes(fb)
+    if fb.format == MONO_HLSB:
+        header = f"P4\n{fb.width} {fb.height}\n"
+    elif fb.format in _PGM_MAX:
+        header = f"P5\n{fb.width} {fb.height}\n{_PGM_MAX[fb.format]}\n"
+    elif fb.format == RGB565:
+        f = io.BytesIO()
+        write_bmp565_file(f, fb.buffer, fb.width, fb.height)
+        return f.getvalue()
+    else:
+        raise ValueError(f"Save not supported for format {fb.format}")
+    return header.encode() + bytes(fb.buffer)
+
+
+def save_image(fb, target=None):
     """Save a ``FrameBuffer`` to PBM, PGM, BMP, or PNG based on format or filename.
 
-    MONO_HLSB → PBM, GS2/GS4/GS8 → PGM, RGB565 → BMP (or PNG if filename ends in .png),
-    RGB888 → PNG. Other formats raise ``ValueError``.
+    MONO_HLSB → PBM, GS2/GS4/GS8 → PGM, RGB565 → BMP, RGB888 → PNG. A path
+    ending in ``.png`` writes PNG for MONO_HLSB, GS8 and RGB565 too. PNG is
+    encoded by ``pngio``. Other formats raise ``ValueError``.
+
+    Args:
+        fb: The framebuffer to save.
+        target: A path, given the format's extension unless it already ends
+            with it, or a binary stream to write to. Defaults to ``screenshot``.
+
+    Returns:
+        The path written, or None for a stream.
     """
-    if filename is None:
-        filename = "screenshot"
+    if target is None:
+        target = "screenshot"
+    if not isinstance(target, str):
+        _write_target(target, _encode(fb, fb.format == RGB888))
+        return None
 
-    file_ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else None
-    if file_ext == "png" or fb.format == RGB888:
-        if file_ext != "png":
-            filename += ".png"
-        _save_png(fb, filename)
-        return filename
-
-    ext = _SAVE_FORMATS.get(fb.format)
+    file_ext = target.rsplit(".", 1)[-1].lower() if "." in target else None
+    png = file_ext == "png" or fb.format == RGB888
+    ext = "png" if png else _SAVE_FORMATS.get(fb.format)
     if ext is None:
         raise ValueError(f"Save not supported for format {fb.format}")
     if file_ext != ext:
-        filename += f".{ext}"
-    if fb.format == MONO_HLSB:
-        with open(filename, "wb") as f:
-            f.write(b"P4\n")
-            f.write(f"{fb.width} {fb.height}\n".encode())
-            f.write(fb.buffer)
-    elif fb.format == GS2_HMSB:
-        with open(filename, "wb") as f:
-            f.write(b"P5\n")
-            f.write(f"{fb.width} {fb.height}\n".encode())
-            f.write(b"3\n")
-            f.write(fb.buffer)
-    elif fb.format == GS4_HMSB:
-        with open(filename, "wb") as f:
-            f.write(b"P5\n")
-            f.write(f"{fb.width} {fb.height}\n".encode())
-            f.write(b"15\n")
-            f.write(fb.buffer)
-    elif fb.format == GS8:
-        with open(filename, "wb") as f:
-            f.write(b"P5\n")
-            f.write(f"{fb.width} {fb.height}\n".encode())
-            f.write(b"255\n")
-            f.write(fb.buffer)
-    elif fb.format == RGB565:
-        with open(filename, "wb") as f:
-            write_bmp565_file(f, fb.buffer, fb.width, fb.height)
-    return filename
+        target += f".{ext}"
+    _write_target(target, _encode(fb, png))
+    return target
 
 
-def pbm_to_framebuffer(filename):
+def pbm_to_framebuffer(source):
     """
-    Convert a PBM file to a MONO_HLSB FrameBuffer.
-
-    Allocates one pixel buffer and reads pixels with ``readinto`` (peak ~1x).
+    Load a PBM image as a MONO_HLSB FrameBuffer.
 
     Args:
-        filename (str): Filename of the PBM file
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded monochrome framebuffer.
     """
-    with open(filename, "rb") as f:
-        if f.read(3) != b"P4\n":
-            raise ValueError(f"Invalid PBM file {filename}")
-        dims = _read_header_line(f).split()
-        if len(dims) != 2:
-            raise ValueError(f"Invalid PBM dimensions in {filename}")
-        width, height = int(dims[0]), int(dims[1])
-        buf = _read_exact(f, (width + 7) // 8 * height)
-    return FrameBuffer(buf, width, height, MONO_HLSB)
+    return _load_pbm(_read_source(source))
 
 
-def pgm_to_framebuffer(filename):
+def pgm_to_framebuffer(source):
     """
-    Convert a PGM file to a GS2_HMSB, GS4_HMSB or GS8 FrameBuffer.
-
-    Allocates one pixel buffer and reads pixels with ``readinto`` (peak ~1x).
+    Load a PGM image as a GS2_HMSB, GS4_HMSB or GS8 FrameBuffer.
 
     Args:
-        filename (str): Filename of the PGM file
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded greyscale framebuffer (format from max value).
     """
-    with open(filename, "rb") as f:
-        if f.read(3) != b"P5\n":
-            raise ValueError(f"Invalid PGM file {filename}")
-        dims = _read_header_line(f).split()
-        if len(dims) != 2:
-            raise ValueError(f"Invalid PGM dimensions in {filename}")
-        width, height = int(dims[0]), int(dims[1])
-        max_value = int(_read_header_line(f))
-        if max_value == 3:
-            format = GS2_HMSB
-            array_size = (width + 3) // 4 * height
-        elif max_value == 15:
-            format = GS4_HMSB
-            array_size = (width + 1) // 2 * height
-        elif max_value == 255:
-            format = GS8
-            array_size = width * height
-        else:
-            raise ValueError(f"Unsupported max value {max_value}")
-        buf = _read_exact(f, array_size)
-    return FrameBuffer(buf, width, height, format)
+    return _load_pgm(_read_source(source))
 
 
-def bmp_to_framebuffer(filename):
+def bmp_to_framebuffer(source):
     """
-    Convert an RGB565 BMP file to a FrameBuffer.
+    Load an RGB565 BMP image as a FrameBuffer.
 
     Args:
-        filename (str): Path to the BMP file.
+        source: A path, the file's bytes, or a binary stream to read.
 
     Returns:
         FrameBuffer: Loaded RGB565 framebuffer.
     """
-    with open(filename, "rb") as f:
-        width, height, data_offset = read_bmp565_header(f)
-        buffer = load_bmp565_buffer(f, width, height, data_offset)
-    return FrameBuffer(buffer, width, height, RGB565)
+    data = _read_source(source)
+    if bytes(data[:2]) != b"BM":
+        raise ValueError("Invalid BMP file")
+    return _load_bmp(data)
 
 
 def _bytes_literal_lines(data, width=16):
