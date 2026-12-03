@@ -80,8 +80,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - name: Install mpy_ld's dependency
-        run: pip install pyelftools
+      # ar reads libgcc, which armv6m links.
+      - name: Install mpy_ld's dependencies
+        run: pip install pyelftools ar
 
       - name: Install the toolchain for ${{ matrix.arch }}
         run: |
