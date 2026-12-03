@@ -29,6 +29,17 @@
 #include "gfx_files.h"
 #include "gfx_png.h"
 
+/* Degrees or radians to the 1/256-turn steps the sine table uses: the
+ * pure-Python package's int(deg * (256 / 360)) and int(rad * 40.74366543152521),
+ * in the same double arithmetic CPython uses. */
+static int gfx_cpy_deg_to_u(double deg) {
+    return (int)(deg * (256.0 / 360.0));
+}
+
+static int gfx_cpy_rad_to_u(double rad) {
+    return (int)(rad * 40.74366543152521);
+}
+
 static PyTypeObject GfxAreaType;
 static PyTypeObject GfxFrameBufferType;
 static PyTypeObject GfxDrawType;
@@ -1042,7 +1053,7 @@ static PyObject *framebuffer_arc(GfxFrameBufferObject *self, PyObject *args) {
     if (!PyArg_ParseTuple(args, "iiiddi", &x, &y, &r, &a0, &a1, &col)) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_arc(&self->canvas, x, y, r, (float)a0, (float)a1, col);
+    gfx_area_t area = gfx_shapes_arc(&self->canvas, x, y, r, gfx_cpy_deg_to_u(a0), gfx_cpy_deg_to_u(a1), col);
     RETURN_AREA_FOR((PyObject *)self, area);
 }
 
@@ -1089,7 +1100,7 @@ static PyObject *framebuffer_polygon(GfxFrameBufferObject *self, PyObject *args,
     if (parse_points(points_seq, points, &len) < 0) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_polygon(&self->canvas, points, len, x, y, col, (float)angle, cx, cy);
+    gfx_area_t area = gfx_shapes_polygon(&self->canvas, points, len, x, y, col, angle != 0.0, gfx_cpy_rad_to_u(angle), cx, cy);
     RETURN_AREA_FOR((PyObject *)self, area);
 }
 
@@ -1622,7 +1633,7 @@ static PyObject *mod_arc(PyObject *self, PyObject *args) {
     if (cpy_canvas_resolve(target, &slot) < 0) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_arc(&slot.canvas, x, y, r, (float)a0, (float)a1, col);
+    gfx_area_t area = gfx_shapes_arc(&slot.canvas, x, y, r, gfx_cpy_deg_to_u(a0), gfx_cpy_deg_to_u(a1), col);
     RETURN_AREA_FOR(target, area);
 }
 
@@ -1713,7 +1724,7 @@ static PyObject *mod_polygon(PyObject *self, PyObject *args, PyObject *kwds) {
     if (parse_points(points_seq, points, &len) < 0) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_polygon(&slot.canvas, points, len, x, y, col, (float)angle, cx, cy);
+    gfx_area_t area = gfx_shapes_polygon(&slot.canvas, points, len, x, y, col, angle != 0.0, gfx_cpy_rad_to_u(angle), cx, cy);
     RETURN_AREA_FOR(target, area);
 }
 
@@ -2116,7 +2127,7 @@ static PyObject *draw_arc(GfxDrawObject *self, PyObject *args) {
     if (!t) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_arc(t, x, y, r, (float)a0, (float)a1, col);
+    gfx_area_t area = gfx_shapes_arc(t, x, y, r, gfx_cpy_deg_to_u(a0), gfx_cpy_deg_to_u(a1), col);
     RETURN_AREA_FOR(self->canvas_obj, area);
 }
 
@@ -2199,7 +2210,7 @@ static PyObject *draw_polygon(GfxDrawObject *self, PyObject *args, PyObject *kwd
     if (parse_points(points_seq, points, &len) < 0) {
         return NULL;
     }
-    gfx_area_t area = gfx_shapes_polygon(t, points, len, x, y, col, (float)angle, cx, cy);
+    gfx_area_t area = gfx_shapes_polygon(t, points, len, x, y, col, angle != 0.0, gfx_cpy_rad_to_u(angle), cx, cy);
     RETURN_AREA_FOR(self->canvas_obj, area);
 }
 

@@ -13,23 +13,12 @@ PYGRAPHICS_REVISION := $(shell git -C .. describe --always --dirty --abbrev=7 2>
 CFLAGS += -include natmod_prefix.h -fno-builtin-strlen -fno-builtin-memcmp -I../src -I$(BUILD) -DPYGRAPHICS_VERSION='"$(PYGRAPHICS_VERSION)"' -DPYGRAPHICS_REVISION='"$(PYGRAPHICS_REVISION)"'
 CFLAGS += -Wno-unused-function -Wno-sign-compare -Wno-unused-const-variable -Wno-float-equal
 
-# armv6m has no divide instruction and rv32imc no float unit: both take
-# their helpers from libgcc.
-ifneq ($(filter $(ARCH),armv6m rv32imc),)
+# armv6m has no divide instruction, so it takes its helpers from libgcc.
+ifeq ($(ARCH),armv6m)
 LINK_RUNTIME = 1
 endif
 
-# Upstream leaves rv32imc native modules without floats. ESP32 firmware has
-# them, and arc() and polygon() take float angles, so turn them on.
-ifeq ($(ARCH),rv32imc)
-MICROPY_FLOAT_IMPL = float
-endif
-
-# strlen and memcmp, unless the linked runtime brings its own libc (picolibc
-# on rv32imc).
-ifneq ($(ARCH),rv32imc)
 SRC += natmod_libc.c
-endif
 
 include $(MPY_DIR)/py/dynruntime.mk
 

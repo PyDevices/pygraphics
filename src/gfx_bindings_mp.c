@@ -218,7 +218,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_ellipse_obj, 6, draw_ellipse);
 static mp_obj_t draw_arc(size_t n_args, const mp_obj_t *args) {
     mp_obj_draw_t *self = MP_OBJ_TO_PTR(args[0]);
     gfx_area_t area = gfx_shapes_arc(draw_target(self), mp_obj_get_int(args[1]), mp_obj_get_int(args[2]),
-        mp_obj_get_int(args[3]), GFX_OBJ_GET_FLOAT(args[4]), GFX_OBJ_GET_FLOAT(args[5]),
+        mp_obj_get_int(args[3]), gfxmp_deg_to_u(args[4]), gfxmp_deg_to_u(args[5]),
         mp_obj_get_int(args[6]));
     return gfx_area_mp_result(self->canvas_obj, &area);
 }
@@ -347,11 +347,12 @@ static mp_obj_t draw_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *kw_a
         points[i * 2 + 1] = mp_obj_get_int(pitems[1]);
     }
     mp_obj_t angle_obj = (n_args > 5) ? parsed[ARG_angle_pos].u_obj : parsed[ARG_angle].u_obj;
-    float angle = GFX_OBJ_GET_FLOAT(angle_obj);
+    int rotate = mp_obj_is_true(angle_obj);
+    int angle_u = rotate ? gfxmp_rad_to_u(angle_obj) : 0;
     int cx = (n_args > 6) ? parsed[ARG_cx_pos].u_int : parsed[ARG_center_x].u_int;
     int cy = (n_args > 7) ? parsed[ARG_cy_pos].u_int : parsed[ARG_center_y].u_int;
     gfx_area_t area = gfx_shapes_polygon(draw_target(self), points, len, parsed[ARG_x].u_int,
-        parsed[ARG_y].u_int, parsed[ARG_color].u_int, angle, cx, cy);
+        parsed[ARG_y].u_int, parsed[ARG_color].u_int, rotate, angle_u, cx, cy);
     return gfx_area_mp_result(self->canvas_obj, &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(draw_polygon_obj, 5, draw_polygon);
@@ -1492,7 +1493,7 @@ static mp_obj_t mod_arc(size_t n_args, const mp_obj_t *args) {
     }
     const gfx_canvas_t *canvas = &slot.canvas;
     gfx_area_t area = gfx_shapes_arc(canvas, mp_obj_get_int(args[1]), mp_obj_get_int(args[2]),
-        mp_obj_get_int(args[3]), GFX_OBJ_GET_FLOAT(args[4]), GFX_OBJ_GET_FLOAT(args[5]), mp_obj_get_int(args[6]));
+        mp_obj_get_int(args[3]), gfxmp_deg_to_u(args[4]), gfxmp_deg_to_u(args[5]), mp_obj_get_int(args[6]));
     return gfx_area_mp_result(args[0], &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_arc_obj, 7, 7, mod_arc);
@@ -1696,11 +1697,12 @@ static mp_obj_t mod_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *kw_ar
         points[i * 2 + 1] = mp_obj_get_int(pitems[1]);
     }
     mp_obj_t angle_obj = (n_args > 5) ? parsed[ARG_angle_pos].u_obj : parsed[ARG_angle].u_obj;
-    float angle = GFX_OBJ_GET_FLOAT(angle_obj);
+    int rotate = mp_obj_is_true(angle_obj);
+    int angle_u = rotate ? gfxmp_rad_to_u(angle_obj) : 0;
     int cx = (n_args > 6) ? parsed[ARG_cx_pos].u_int : parsed[ARG_center_x].u_int;
     int cy = (n_args > 7) ? parsed[ARG_cy_pos].u_int : parsed[ARG_center_y].u_int;
     gfx_area_t area = gfx_shapes_polygon(&slot.canvas, points, len, parsed[ARG_x].u_int,
-        parsed[ARG_y].u_int, parsed[ARG_color].u_int, angle, cx, cy);
+        parsed[ARG_y].u_int, parsed[ARG_color].u_int, rotate, angle_u, cx, cy);
     return gfx_area_mp_result(parsed[ARG_canvas].u_obj, &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(mod_polygon_obj, 5, mod_polygon);

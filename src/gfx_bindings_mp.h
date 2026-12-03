@@ -39,15 +39,11 @@ void gfxmp_spew(const char *path, mp_obj_t data);    /* write a buffer object to
 mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind); /* -> FrameBuffer */
 void gfxmp_save_framebuffer(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len);
 
-/* mp_obj_get_float() is only declared on ports that enable float objects
- * (MICROPY_PY_BUILTINS_FLOAT). The shape APIs take C floats regardless, so on
- * float-less ports fall back to integer conversion: angle-taking primitives
- * still work with integer degrees instead of failing to link/compile. */
-#if MICROPY_PY_BUILTINS_FLOAT
-#define GFX_OBJ_GET_FLOAT(o) ((float)mp_obj_get_float(o))
-#else
-#define GFX_OBJ_GET_FLOAT(o) ((float)mp_obj_get_int(o))
-#endif
+/* Degrees (arc) or radians (polygon) to the 1/256-turn steps the sine table
+ * uses, computed as the pure-Python package computes them, so both draw the
+ * same pixels on every port. */
+int gfxmp_deg_to_u(mp_obj_t deg);
+int gfxmp_rad_to_u(mp_obj_t rad);
 
 typedef struct _mp_obj_framebuf_t {
     mp_obj_base_t base;

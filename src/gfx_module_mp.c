@@ -627,11 +627,42 @@ static mp_obj_t framebuf_blit_alpha(size_t n_args, const mp_obj_t *args_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_blit_alpha_obj, 7, 7, framebuf_blit_alpha);
 
+/* The pure-Python package does int(deg * (256 / 360)) and
+ * int(rad * 40.74366543152521). Doing the same arithmetic through the
+ * interpreter gives the same steps on every port, float or double, and keeps
+ * floating point out of the C. */
+#if MICROPY_PY_BUILTINS_FLOAT || MICROPY_ENABLE_DYNRUNTIME
+static int gfxmp_scale_to_u(mp_obj_t angle, mp_obj_t scale) {
+    mp_obj_t u = mp_binary_op(MP_BINARY_OP_MULTIPLY, angle, scale);
+    return mp_obj_get_int(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_int), u));
+}
+
+int gfxmp_deg_to_u(mp_obj_t deg) {
+    return gfxmp_scale_to_u(deg,
+        mp_binary_op(MP_BINARY_OP_TRUE_DIVIDE, MP_OBJ_NEW_SMALL_INT(256), MP_OBJ_NEW_SMALL_INT(360)));
+}
+
+int gfxmp_rad_to_u(mp_obj_t rad) {
+    static const char scale[] = "40.74366543152521";
+    mp_obj_t text = mp_obj_new_str(scale, sizeof(scale) - 1);
+    return gfxmp_scale_to_u(rad, mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_float), text));
+}
+#else
+/* No float objects: angles are whole degrees or radians. */
+int gfxmp_deg_to_u(mp_obj_t deg) {
+    return (int)(mp_obj_get_int(deg) * 256 / 360);
+}
+
+int gfxmp_rad_to_u(mp_obj_t rad) {
+    return (int)((long long)mp_obj_get_int(rad) * 4074366543LL / 100000000LL);
+}
+#endif
+
 static mp_obj_t framebuf_arc(size_t n_args, const mp_obj_t *args_in) {
     (void)n_args;
     mp_obj_framebuf_t *self = framebuf_from_obj(args_in[0]);
     gfx_area_t area = gfx_shapes_arc(&self->canvas, mp_obj_get_int(args_in[1]), mp_obj_get_int(args_in[2]),
-        mp_obj_get_int(args_in[3]), GFX_OBJ_GET_FLOAT(args_in[4]), GFX_OBJ_GET_FLOAT(args_in[5]),
+        mp_obj_get_int(args_in[3]), gfxmp_deg_to_u(args_in[4]), gfxmp_deg_to_u(args_in[5]),
         mp_obj_get_int(args_in[6]));
     return framebuf_area(self, &area);
 }
@@ -728,11 +759,12 @@ static mp_obj_t framebuf_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *
         points[i * 2 + 1] = mp_obj_get_int(pitems[1]);
     }
     mp_obj_t angle_obj = (n_args > 5) ? parsed[ARG_angle_pos].u_obj : parsed[ARG_angle].u_obj;
-    float angle = GFX_OBJ_GET_FLOAT(angle_obj);
+    int rotate = mp_obj_is_true(angle_obj);
+    int angle_u = rotate ? gfxmp_rad_to_u(angle_obj) : 0;
     int cx = (n_args > 6) ? parsed[ARG_cx_pos].u_int : parsed[ARG_center_x].u_int;
     int cy = (n_args > 7) ? parsed[ARG_cy_pos].u_int : parsed[ARG_center_y].u_int;
     gfx_area_t area = gfx_shapes_polygon(&self->canvas, points, len, parsed[ARG_x].u_int,
-        parsed[ARG_y].u_int, parsed[ARG_color].u_int, angle, cx, cy);
+        parsed[ARG_y].u_int, parsed[ARG_color].u_int, rotate, angle_u, cx, cy);
     return framebuf_area(self, &area);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_polygon_obj, 5, framebuf_polygon);

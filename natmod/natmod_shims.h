@@ -12,6 +12,7 @@
 #define mp_type_MemoryError (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_MemoryError)))
 #define mp_type_slice (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_slice)))
 #define mp_type_staticmethod (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_staticmethod)))
+#define mp_type_float (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_float)))
 
 // A static method object is constant data in firmware. Here it is storage the
 // generated init fills in. The source writes `static` in front, and a native
@@ -25,6 +26,10 @@
 
 #define mp_call_method_n_kw(n_args, n_kw, args) (mp_fun_table.call_method_n_kw((n_args), (n_kw), (args)))
 #define mp_call_function_0(fun) (mp_call_function_n_kw((fun), 0, 0, NULL))
+static inline mp_obj_t gfx_natmod_call_1(mp_obj_t fun, mp_obj_t arg) {
+    return mp_call_function_n_kw(fun, 1, 0, &arg);
+}
+#define mp_call_function_1(fun, arg) gfx_natmod_call_1((fun), (arg))
 // The table's getiter treats a buffer as the native emitter's own and hands
 // back NULL; with no buffer it returns a heap iterator, which is what a type's
 // getiter slot must return.
