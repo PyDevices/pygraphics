@@ -23,8 +23,7 @@
 #include "gfx_bindings_mp.h"
 #include "gfx_canvas_mp.h"
 
-extern const mp_obj_type_t mp_type_framebuf;
-extern const mp_obj_type_t mp_type_area;
+#include "gfx_types_mp.h"
 
 static bool mp_get_framebuf(mp_obj_t obj, mp_obj_framebuf_t *out) {
     mp_obj_t native = mp_obj_cast_to_native_base(obj, MP_OBJ_FROM_PTR(&mp_type_framebuf));
@@ -42,7 +41,6 @@ typedef struct _mp_obj_draw_t {
     mp_py_canvas_ctx_t py_ctx;
 } mp_obj_draw_t;
 
-const mp_obj_type_t mp_type_draw;
 
 static void draw_bind_canvas(mp_obj_draw_t *self, const mp_canvas_slot_t *slot) {
     if (slot->kind == MP_CANVAS_PY_OBJ) {
@@ -92,7 +90,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(draw_fill_rect_obj, 6, 6, draw_fill_r
 
 static mp_obj_t draw_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -115,7 +113,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_rect_obj, 6, draw_rect);
 
 static mp_obj_t draw_round_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -171,7 +169,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(draw_pixel_obj, 4, 4, draw_pixel);
 
 static mp_obj_t draw_circle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -193,7 +191,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_circle_obj, 5, draw_circle);
 
 static mp_obj_t draw_ellipse(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_r1, ARG_r2, ARG_c, ARG_fill_pos, ARG_mask_pos, ARG_f, ARG_fill, ARG_m };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -228,7 +226,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(draw_arc_obj, 7, 7, draw_arc);
 
 static mp_obj_t draw_triangle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x0, ARG_y0, ARG_x1, ARG_y1, ARG_x2, ARG_y2, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -254,7 +252,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_triangle_obj, 8, draw_triangle);
 
 static mp_obj_t draw_gradient_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c1, ARG_c2_pos, ARG_vert_pos, ARG_c2, ARG_vertical };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -281,7 +279,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_gradient_rect_obj, 6, draw_gradient_rect)
 #if MICROPY_PY_ARRAY
 static mp_obj_t draw_poly(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_x, ARG_y, ARG_coords, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -312,7 +310,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(draw_poly_obj, 5, draw_poly);
 
 static mp_obj_t draw_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_points, ARG_x, ARG_y, ARG_color, ARG_angle_pos, ARG_cx_pos, ARG_cy_pos, ARG_angle, ARG_center_x, ARG_center_y };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -375,7 +373,7 @@ static void get_readonly_framebuffer_draw(mp_obj_t arg, mp_obj_framebuf_t *rofb)
 
 static mp_obj_t draw_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -430,7 +428,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(draw_blit_transparent_obj, 7, 7, draw
 
 static mp_obj_t draw_text_height(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args, int height) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -463,7 +461,7 @@ static mp_obj_t draw_text_height(size_t n_args, const mp_obj_t *args, mp_map_t *
 
 static mp_obj_t draw_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -519,7 +517,6 @@ typedef struct _mp_obj_clip_ctx_t {
     gfx_area_t area;
 } mp_obj_clip_ctx_t;
 
-const mp_obj_type_t mp_type_clip_ctx;
 
 static gfx_area_t clip_ctx_parse_area(mp_obj_t area_in) {
     mp_obj_t native = mp_obj_cast_to_native_base(area_in, MP_OBJ_FROM_PTR(&mp_type_area));
@@ -560,6 +557,7 @@ static mp_obj_t clip_ctx_exit(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(clip_ctx_exit_obj, 4, 4, clip_ctx_exit);
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t clip_ctx_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR___enter__), MP_ROM_PTR(&clip_ctx_enter_obj) },
     { MP_ROM_QSTR(MP_QSTR___exit__), MP_ROM_PTR(&clip_ctx_exit_obj) },
@@ -573,6 +571,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, clip_ctx_make_new,
     locals_dict, &clip_ctx_locals_dict
 );
+#endif
 
 static mp_obj_t draw_clip(size_t n_args, const mp_obj_t *args) {
     gfx_area_t area;
@@ -599,7 +598,6 @@ typedef struct _mp_obj_clipped_canvas_t {
     gfx_area_t clip;
 } mp_obj_clipped_canvas_t;
 
-const mp_obj_type_t mp_type_clipped_canvas;
 
 static bool clipped_intersect(const gfx_area_t *clip, int x, int y, int w, int h, gfx_area_t *out) {
     if (w <= 0 || h <= 0) {
@@ -779,7 +777,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(clipped_blit_transparent_obj, 7, 7, c
 /* Romfont text via clipped fill_rect path (do not fall through to canvas.text). */
 static mp_obj_t clipped_text_height(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args, int height) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -814,7 +812,7 @@ static mp_obj_t clipped_text_height(size_t n_args, const mp_obj_t *args, mp_map_
 
 static mp_obj_t clipped_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -868,29 +866,17 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(clipped_text16_obj, 4, clipped_text16);
 static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_clipped_canvas_t *self = MP_OBJ_TO_PTR(self_in);
     if (dest[0] == MP_OBJ_NULL) {
-        switch (attr) {
-            case MP_QSTR_width:
-            case MP_QSTR_height:
-                dest[0] = mp_load_attr(self->canvas_obj, attr);
-                return;
-            case MP_QSTR_pixel:
-            case MP_QSTR_fill:
-            case MP_QSTR_fill_rect:
-            case MP_QSTR_hline:
-            case MP_QSTR_vline:
-            case MP_QSTR_blit_rect:
-            case MP_QSTR_blit_transparent:
-            case MP_QSTR_text:
-            case MP_QSTR_text8:
-            case MP_QSTR_text14:
-            case MP_QSTR_text16:
-                /* Defer to locals_dict (attr runs first). */
-                dest[1] = MP_OBJ_SENTINEL;
-                return;
-            default:
-                /* Forward other attributes / methods to the underlying canvas. */
-                mp_load_method_maybe(self->canvas_obj, attr, dest);
-                return;
+        if (attr == MP_QSTR_width || attr == MP_QSTR_height) {
+            dest[0] = mp_load_attr(self->canvas_obj, attr);
+            return;
+        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16) {
+            /* Defer to locals_dict (attr runs first). */
+            dest[1] = MP_OBJ_SENTINEL;
+            return;
+        } else {
+            /* Forward other attributes / methods to the underlying canvas. */
+            mp_load_method_maybe(self->canvas_obj, attr, dest);
+            return;
         }
     } else {
         mp_store_attr(self->canvas_obj, attr, dest[1]);
@@ -898,6 +884,7 @@ static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     }
 }
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t clipped_canvas_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pixel), MP_ROM_PTR(&clipped_pixel_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&clipped_fill_obj) },
@@ -921,7 +908,9 @@ MP_DEFINE_CONST_OBJ_TYPE(
     attr, clipped_canvas_attr,
     locals_dict, &clipped_canvas_locals_dict
 );
+#endif
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t draw_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&draw_fill_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill_rect), MP_ROM_PTR(&draw_fill_rect_obj) },
@@ -958,6 +947,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, draw_make_new,
     locals_dict, &draw_locals_dict
 );
+#endif
 
 typedef struct _mp_obj_font_t {
     mp_obj_base_t base;
@@ -966,7 +956,6 @@ typedef struct _mp_obj_font_t {
     mp_obj_t path_obj;
 } mp_obj_font_t;
 
-const mp_obj_type_t mp_type_font;
 
 /* Derive glyph height from a trailing "<w>x<h>" in the basename, e.g.
  * "fonts/terminal8x16.bin" -> 16. Hand-rolled (no strrchr/atoi) so it links on
@@ -997,7 +986,7 @@ static int parse_font_height_from_name(const char *path, int *height) {
 
 static mp_obj_t font_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args_in) {
     enum { ARG_font_data, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_font_data, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_height, MP_ARG_INT, {.u_int = 0} },
     };
@@ -1051,7 +1040,7 @@ static mp_obj_t font_make_new(const mp_obj_type_t *type, size_t n_args, size_t n
 
 static mp_obj_t font_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_canvas, ARG_s, ARG_x, ARG_y, ARG_color, ARG_scale, ARG_inverted };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
@@ -1078,7 +1067,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(font_text_obj, 6, font_text);
 static mp_obj_t font_draw_char(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     /* Font.draw_char(char, x, y, canvas, color, scale=1, inverted=False) */
     enum { ARG_self, ARG_char, ARG_x, ARG_y, ARG_canvas, ARG_color, ARG_scale, ARG_inverted };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1105,7 +1094,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(font_draw_char_obj, 6, font_draw_char);
 
 static mp_obj_t font_text_width(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_text, ARG_scale };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_scale, MP_ARG_INT, {.u_int = 1} },
@@ -1158,29 +1147,25 @@ static MP_DEFINE_CONST_FUN_OBJ_2(font_export_obj, font_export);
 static void font_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_font_t *self = MP_OBJ_TO_PTR(self_in);
     if (dest[0] == MP_OBJ_NULL) {
-        switch (attr) {
-            case MP_QSTR_width:
-                dest[0] = mp_obj_new_int(self->font.width);
-                break;
-            case MP_QSTR_height:
-                dest[0] = mp_obj_new_int(self->font.height);
-                break;
-            case MP_QSTR_font_name:
-                if (self->path_obj != mp_const_none) {
-                    dest[0] = self->path_obj;
-                } else if (self->data_obj != mp_const_none) {
-                    dest[0] = mp_obj_new_str("memoryview", 10);
-                } else {
-                    dest[0] = mp_obj_new_str("default", 7);
-                }
-                break;
-            default:
-                dest[1] = MP_OBJ_SENTINEL;
-                break;
+        if (attr == MP_QSTR_width) {
+            dest[0] = mp_obj_new_int(self->font.width);
+        } else if (attr == MP_QSTR_height) {
+            dest[0] = mp_obj_new_int(self->font.height);
+        } else if (attr == MP_QSTR_font_name) {
+            if (self->path_obj != mp_const_none) {
+                dest[0] = self->path_obj;
+            } else if (self->data_obj != mp_const_none) {
+                dest[0] = mp_obj_new_str("memoryview", 10);
+            } else {
+                dest[0] = mp_obj_new_str("default", 7);
+            }
+        } else {
+            dest[1] = MP_OBJ_SENTINEL;
         }
     }
 }
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t font_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&font_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_draw_char), MP_ROM_PTR(&font_draw_char_obj) },
@@ -1198,8 +1183,8 @@ MP_DEFINE_CONST_OBJ_TYPE(
     attr, font_attr,
     locals_dict, &font_locals_dict
 );
+#endif
 
-const mp_obj_type_t mp_type_bmp565;
 
 static mp_obj_t bmp565_get_region(mp_obj_bmp565_t *self, mp_int_t x0, mp_int_t x1, mp_int_t y0, mp_int_t y1) {
     size_t len = 0;
@@ -1318,7 +1303,7 @@ static mp_obj_t bmp565_make_new(const mp_obj_type_t *type, size_t n_args, size_t
      * mirrored=False, width=None, height=None). A non-str filename is also
      * accepted as a buffer source for convenience. */
     enum { ARG_filename, ARG_source, ARG_streamed, ARG_mirrored, ARG_width, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_filename, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_source, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_streamed, MP_ARG_BOOL, {.u_bool = false} },
@@ -1386,27 +1371,21 @@ static mp_obj_t bmp565_make_new(const mp_obj_type_t *type, size_t n_args, size_t
 static void bmp565_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_bmp565_t *self = MP_OBJ_TO_PTR(self_in);
     if (dest[0] == MP_OBJ_NULL) {
-        switch (attr) {
-            case MP_QSTR_width:
-                dest[0] = mp_obj_new_int(self->bmp.width);
-                break;
-            case MP_QSTR_height:
-                dest[0] = mp_obj_new_int(self->bmp.height);
-                break;
-            case MP_QSTR_bpp:
-            case MP_QSTR_BPP:
-                dest[0] = mp_obj_new_int(attr == MP_QSTR_bpp ? GFX_BMP565_BPP : GFX_BMP565_BYTES_PER_PIXEL);
-                break;
-            case MP_QSTR_buffer:
-                dest[0] = self->buf_obj;
-                break;
-            default:
-                dest[1] = MP_OBJ_SENTINEL;
-                break;
+        if (attr == MP_QSTR_width) {
+            dest[0] = mp_obj_new_int(self->bmp.width);
+        } else if (attr == MP_QSTR_height) {
+            dest[0] = mp_obj_new_int(self->bmp.height);
+        } else if (attr == MP_QSTR_bpp || attr == MP_QSTR_BPP) {
+            dest[0] = mp_obj_new_int(attr == MP_QSTR_bpp ? GFX_BMP565_BPP : GFX_BMP565_BYTES_PER_PIXEL);
+        } else if (attr == MP_QSTR_buffer) {
+            dest[0] = self->buf_obj;
+        } else {
+            dest[1] = MP_OBJ_SENTINEL;
         }
     }
 }
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t bmp565_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&bmp565_deinit_obj) },
     { MP_ROM_QSTR(MP_QSTR_save), MP_ROM_PTR(&bmp565_save_obj) },
@@ -1423,6 +1402,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
     call, bmp565_call,
     locals_dict, &bmp565_locals_dict
 );
+#endif
 
 #define MOD_SHAPE_5(fn) \
 static mp_obj_t mod_##fn(size_t n_args, const mp_obj_t *args) { \
@@ -1461,7 +1441,7 @@ static mp_obj_t mod_line(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_line_obj, 6, 6, mod_line);
 
-static void get_readonly_framebuffer(mp_obj_t arg, mp_obj_framebuf_t *rofb) {
+static void mod_get_readonly_framebuffer(mp_obj_t arg, mp_obj_framebuf_t *rofb) {
     mp_obj_t fb = mp_obj_cast_to_native_base(arg, MP_OBJ_FROM_PTR(&mp_type_framebuf));
     if (fb != MP_OBJ_NULL) {
         *rofb = *(mp_obj_framebuf_t *)MP_OBJ_TO_PTR(fb);
@@ -1478,7 +1458,7 @@ static void get_readonly_framebuffer(mp_obj_t arg, mp_obj_framebuf_t *rofb) {
 
 static mp_obj_t mod_ellipse(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_rx, ARG_ry, ARG_c, ARG_fill_pos, ARG_mask_pos, ARG_f, ARG_fill, ARG_m };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1519,7 +1499,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_arc_obj, 7, 7, mod_arc);
 
 static mp_obj_t mod_triangle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x0, ARG_y0, ARG_x1, ARG_y1, ARG_x2, ARG_y2, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1548,7 +1528,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_triangle_obj, 8, mod_triangle);
 
 static mp_obj_t mod_gradient_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c1, ARG_c2_pos, ARG_vert_pos, ARG_c2, ARG_vertical };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1578,7 +1558,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_gradient_rect_obj, 6, mod_gradient_rect);
 #if MICROPY_PY_ARRAY
 static mp_obj_t mod_poly(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_coords, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1612,7 +1592,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_poly_obj, 5, mod_poly);
 
 static mp_obj_t mod_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_dest, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1629,13 +1609,13 @@ static mp_obj_t mod_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args)
         mp_raise_TypeError(MP_ERROR_TEXT("canvas required"));
     }
     mp_obj_framebuf_t source;
-    get_readonly_framebuffer(parsed[ARG_source].u_obj, &source);
+    mod_get_readonly_framebuffer(parsed[ARG_source].u_obj, &source);
     mp_int_t key = (n_args > 4) ? parsed[ARG_key_pos].u_int : parsed[ARG_key].u_int;
     mp_obj_t pal_obj = (n_args > 5) ? parsed[ARG_palette_pos].u_obj : parsed[ARG_palette].u_obj;
     const gfx_fb_t *pal = NULL;
     mp_obj_framebuf_t palette;
     if (pal_obj != mp_const_none) {
-        get_readonly_framebuffer(pal_obj, &palette);
+        mod_get_readonly_framebuffer(pal_obj, &palette);
         pal = &palette.fb;
     }
     gfx_area_t area = gfx_shapes_blit(&dest.canvas, &source.fb, parsed[ARG_x].u_int, parsed[ARG_y].u_int, key, pal);
@@ -1676,7 +1656,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_blit_transparent_obj, 7, 7, mod_b
 
 static mp_obj_t mod_polygon(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_points, ARG_x, ARG_y, ARG_color, ARG_angle_pos, ARG_cx_pos, ARG_cy_pos, ARG_angle, ARG_center_x, ARG_center_y };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1750,7 +1730,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pixel_obj, 4, 4, mod_pixel);
 
 static mp_obj_t mod_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_w, ARG_h, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1776,7 +1756,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_rect_obj, 6, mod_rect);
 
 static mp_obj_t mod_round_rect(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_w, ARG_h, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1803,7 +1783,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_round_rect_obj, 7, mod_round_rect);
 
 static mp_obj_t mod_circle(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_x, ARG_y, ARG_r, ARG_c, ARG_fill_pos, ARG_f, ARG_fill };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1828,7 +1808,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_circle_obj, 5, mod_circle);
 
 static mp_obj_t mod_text_height(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args, int height) {
     enum { ARG_canvas, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1879,7 +1859,7 @@ static MP_DEFINE_CONST_FUN_OBJ_KW(mod_text16_obj, 4, mod_text16);
 
 static mp_obj_t mod_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_canvas, ARG_s, ARG_x, ARG_y, ARG_c, ARG_scale, ARG_inverted, ARG_font_data, ARG_height };
-    static const mp_arg_t allowed_args[] = {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = {
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} },
@@ -1964,7 +1944,7 @@ static mp_obj_t mod_capabilities(void) {
     mp_obj_dict_store(caps, MP_OBJ_NEW_QSTR(MP_QSTR_implementation), mod_implementation());
     mp_obj_dict_store(caps, MP_OBJ_NEW_QSTR(MP_QSTR_framebuf), mod_framebuf_backend());
     mp_obj_t formats = mp_obj_new_list(0, NULL);
-    const char *names[] = {"MONO_VLSB", "MONO_HLSB", "MONO_HMSB", "RGB565", "GS2_HMSB", "GS4_HMSB", "GS8", "RGB888"};
+    static const char *const names[] = {"MONO_VLSB", "MONO_HLSB", "MONO_HMSB", "RGB565", "GS2_HMSB", "GS4_HMSB", "GS8", "RGB888"};
     for (int i = 0; i < 8; i++) {
         mp_obj_list_append(formats, mp_obj_new_str(names[i], strlen(names[i])));
     }
@@ -1973,6 +1953,7 @@ static mp_obj_t mod_capabilities(void) {
 }
 MP_DEFINE_CONST_FUN_OBJ_0(mod_capabilities_obj, mod_capabilities);
 
+#if !MICROPY_ENABLE_DYNRUNTIME
 static const mp_rom_map_elem_t graphics_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_pygraphics) },
     // Which pygraphics this firmware was built from (pygraphics#25). One line,
@@ -2036,3 +2017,4 @@ const mp_obj_module_t mp_module_pygraphics = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_pygraphics, mp_module_pygraphics);
+#endif

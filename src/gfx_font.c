@@ -15,10 +15,16 @@
 #include "font_8x14.h"
 #include "font_8x16.h"
 
-static gfx_font_t default_font8;
-static gfx_font_t default_font14;
-static gfx_font_t default_font16;
-static int defaults_ready;
+/* File-scope state. A native .mpy can't take the address of static zeroed
+ * storage, so its build defines GFX_FILE_STATE as nothing. */
+#ifndef GFX_FILE_STATE
+#define GFX_FILE_STATE static
+#endif
+
+GFX_FILE_STATE gfx_font_t default_font8;
+GFX_FILE_STATE gfx_font_t default_font14;
+GFX_FILE_STATE gfx_font_t default_font16;
+GFX_FILE_STATE int defaults_ready;
 
 static void ensure_defaults(void) {
     if (defaults_ready) {
