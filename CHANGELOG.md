@@ -1,3 +1,13 @@
+## v0.2.3.dev0 (2026-12-03)
+
+- natmod: each release carries the native module for five architectures (#115)
+- natmod: blit copies rows 5 times faster on ESP32 boards (#116)
+- pygraphics: PNG loads too, through pngio; files as paths, bytes or streams (#113)
+- natmod: link xtensawin from one merged object
+- arc, polygon: convert angles the way the pure-Python package does
+- natmod: ignore the linker's per-architecture cache
+- natmod: build pygraphics as a native .mpy for stock MicroPython
+
 ## v0.2.2 (2026-12-02)
 
 - gfx_module_mp: comment names OmniPython firmware (#111)
