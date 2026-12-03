@@ -1,5 +1,5 @@
 // The two libc functions the drawing C calls that a native module has no copy
-// of. Native build only.
+// of, and on xtensawin a faster memcpy. Native build only.
 // SPDX-License-Identifier: MIT
 
 #include <stddef.h>
@@ -21,3 +21,60 @@ int memcmp(const void *a, const void *b, size_t n) {
     }
     return 0;
 }
+
+#if defined(__XTENSA__)
+#include <stdint.h>
+
+// On ESP32 boards the memmove a native module is handed copies about one byte
+// every 11 cycles: a 64 x 64 RGB565 blit took 8 times longer than compiled in.
+// This copy moves whole words when it can, so the row copies in blit and the
+// file loaders run at the speed the firmware's own memcpy does. RISC-V and Arm
+// builds keep the exported one, which is already fast there. It can't be named
+// memcpy: mpy_ld sends any call by that name to the exported memmove, even when
+// the module defines its own, so natmod_prefix.h points memcpy here.
+typedef uint32_t __attribute__((may_alias)) natmod_u32;
+typedef uint16_t __attribute__((may_alias)) natmod_u16;
+
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void *natmod_memcpy(void *restrict dst, const void *restrict src, size_t n) {
+    uint8_t *d = dst;
+    const uint8_t *s = src;
+    uintptr_t skew = (uintptr_t)d ^ (uintptr_t)s;
+    if ((skew & 3) == 0) {
+        while (n && ((uintptr_t)d & 3)) {
+            *d++ = *s++;
+            n--;
+        }
+        natmod_u32 *dw = (natmod_u32 *)d;
+        const natmod_u32 *sw = (const natmod_u32 *)s;
+        for (; n >= 16; n -= 16, dw += 4, sw += 4) {
+            uint32_t a = sw[0], b = sw[1], c = sw[2], e = sw[3];
+            dw[0] = a;
+            dw[1] = b;
+            dw[2] = c;
+            dw[3] = e;
+        }
+        for (; n >= 4; n -= 4) {
+            *dw++ = *sw++;
+        }
+        d = (uint8_t *)dw;
+        s = (const uint8_t *)sw;
+    } else if ((skew & 1) == 0) {
+        if (n && ((uintptr_t)d & 1)) {
+            *d++ = *s++;
+            n--;
+        }
+        natmod_u16 *dh = (natmod_u16 *)d;
+        const natmod_u16 *sh = (const natmod_u16 *)s;
+        for (; n >= 2; n -= 2) {
+            *dh++ = *sh++;
+        }
+        d = (uint8_t *)dh;
+        s = (const uint8_t *)sh;
+    }
+    while (n--) {
+        *d++ = *s++;
+    }
+    return dst;
+}
+#endif
