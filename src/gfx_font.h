@@ -20,6 +20,16 @@ typedef struct gfx_font {
 } gfx_font_t;
 
 void gfx_font_init_default(gfx_font_t *font, int height);
+
+/* Whether the three built-in fonts are compiled in. A native .mpy leaves them
+ * out, and its binding supplies each one's bytes from Python, held alive there,
+ * the first time it's drawn with. Raises when it can't. */
+#ifndef GFX_BUILTIN_FONTS
+#define GFX_BUILTIN_FONTS 1
+#endif
+#if !GFX_BUILTIN_FONTS
+void gfx_font_python_data(int height, const uint8_t **data, size_t *len);
+#endif
 void gfx_font_init_from_data(gfx_font_t *font, const uint8_t *data, size_t len, int height);
 void gfx_font_deinit(gfx_font_t *font);
 #if GFX_ENABLE_HOST_STDIO

@@ -16,7 +16,7 @@ an existing call, is a good first contribution.
 | `setup.py`, `pyproject.toml` | the CPython wheel |
 | `tests/` | one suite for both implementations; [tests/README.md](tests/README.md) explains the switch |
 | `tools/` | comparison tools and `benchmark.py` |
-| [`scripts/sync_fonts.py`](scripts/sync_fonts.py) | writes the C font headers from the Python font files |
+| [`scripts/gen_font_headers.py`](scripts/gen_font_headers.py) | writes the C font headers from the Python font files, for the build |
 | `docs/` | the documentation site |
 
 ## Run the tests
@@ -53,12 +53,11 @@ The `micropython` runs need a build with the C module linked in, as below;
 on a stock build the comparison is the pure package against itself. CI runs
 the first and third on every change.
 
-After you change a font in `lib/pygraphics/_font_8x*.py`, regenerate the C
-headers:
-
-```bash
-python3 scripts/sync_fonts.py
-```
+The built-in fonts live only in `lib/pygraphics/_font_8x*.py`. Each build
+that compiles them into C, the firmware's and the CPython wheel's, runs
+`scripts/gen_font_headers.py` to write their headers into its build folder, so
+there is nothing to regenerate after you change one. The native `.mpy` leaves
+them out and imports the same files when it first draws text.
 
 ## Build it into MicroPython
 

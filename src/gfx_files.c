@@ -15,7 +15,6 @@
 #include "gfx_bmp565.h"
 #include "gfx_core.h"
 #include "gfx_framebuffer.h"
-#include "gfx_png.h"
 
 /* --- little-endian scalar reads --------------------------------------- */
 
@@ -380,11 +379,55 @@ int gfx_image_encode(const gfx_fb_t *fb, uint8_t *dst, size_t dst_len, size_t *o
     return 0;
 }
 
-/* --- host C stdio wrappers (desktop / CPython) ------------------------ */
+/* --- PNG, through pngio ------------------------------------------------ */
+
+int gfx_image_png_named(const char *path) {
+    size_t n = strlen(path);
+    return n >= 4 && path[n - 4] == '.' && (path[n - 3] | 0x20) == 'p'
+        && (path[n - 2] | 0x20) == 'n' && (path[n - 1] | 0x20) == 'g';
+}
+
+int gfx_image_png_wanted(int format, const char *path) {
+    return format == GFX_RGB888 || (path != NULL && gfx_image_png_named(path));
+}
+
+int gfx_image_pngio_format(int format) {
+    switch (format) {
+        case GFX_RGB565:
+            return GFX_PNGIO_RGB565;
+        case GFX_GS8:
+            return GFX_PNGIO_GS8;
+        case GFX_RGB888:
+            return GFX_PNGIO_RGB888;
+        case GFX_MHLSB:
+            return GFX_PNGIO_MONO_HLSB;
+        default:
+            return -1;
+    }
+}
+
+int gfx_image_is_png(const uint8_t *data, size_t len) {
+    static const uint8_t sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
+    return len >= 8 && memcmp(data, sig, 8) == 0;
+}
+
+size_t gfx_image_pngio_len(int format, int width, int height) {
+    switch (format) {
+        case GFX_MHLSB:
+            return (((size_t)width + 7) / 8) * (size_t)height;
+        case GFX_GS8:
+            return (size_t)width * (size_t)height;
+        case GFX_RGB888:
+            return (size_t)width * (size_t)height * 3;
+        default:
+            return (size_t)width * (size_t)height * 2;
+    }
+}
+
+/* --- the CPython binding's decoded images ------------------------------ */
 
 #if GFX_ENABLE_HOST_STDIO
 
-#include <stdio.h>
 #include <stdlib.h>
 
 void gfx_image_fb_free(gfx_image_fb_t *img) {
@@ -394,146 +437,6 @@ void gfx_image_fb_free(gfx_image_fb_t *img) {
     img->buffer = NULL;
     img->buffer_len = 0;
     img->owns_buffer = 0;
-}
-
-/* Read an entire file into a freshly malloc'd buffer. Caller frees. */
-static int read_whole_file(const char *path, uint8_t **out, size_t *out_len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        return -1;
-    }
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return -1;
-    }
-    long n = ftell(f);
-    if (n < 0 || fseek(f, 0, SEEK_SET) != 0) {
-        fclose(f);
-        return -1;
-    }
-    uint8_t *buf = (uint8_t *)malloc((size_t)n ? (size_t)n : 1);
-    if (!buf) {
-        fclose(f);
-        return -1;
-    }
-    if (n > 0 && fread(buf, 1, (size_t)n, f) != (size_t)n) {
-        free(buf);
-        fclose(f);
-        return -1;
-    }
-    fclose(f);
-    *out = buf;
-    *out_len = (size_t)n;
-    return 0;
-}
-
-/* Load `path`, optionally requiring a specific 2-byte magic (0 = any). */
-static int load_image_magic(const char *path, gfx_image_fb_t *out, char m0, char m1) {
-    uint8_t *file_buf;
-    size_t file_len;
-    if (read_whole_file(path, &file_buf, &file_len) < 0) {
-        return -1;
-    }
-    if (m0 && (file_len < 2 || file_buf[0] != (uint8_t)m0 || file_buf[1] != (uint8_t)m1)) {
-        free(file_buf);
-        return -1;
-    }
-    gfx_image_info_t info;
-    if (gfx_image_probe(file_buf, file_len, &info) < 0) {
-        free(file_buf);
-        return -1;
-    }
-    uint8_t *dst = (uint8_t *)malloc(info.buffer_len ? info.buffer_len : 1);
-    if (!dst) {
-        free(file_buf);
-        return -1;
-    }
-    if (gfx_image_decode(file_buf, file_len, &info, dst, info.buffer_len) < 0) {
-        free(dst);
-        free(file_buf);
-        return -1;
-    }
-    free(file_buf);
-    out->buffer = dst;
-    out->buffer_len = info.buffer_len;
-    out->width = info.width;
-    out->height = info.height;
-    out->format = info.format;
-    out->owns_buffer = 1;
-    return 0;
-}
-
-int gfx_files_load_image(const char *path, gfx_image_fb_t *out) {
-    return load_image_magic(path, out, 0, 0);
-}
-
-int gfx_files_bmp_to_framebuffer(const char *path, gfx_image_fb_t *out) {
-    return load_image_magic(path, out, 'B', 'M');
-}
-
-int gfx_files_pbm_to_framebuffer(const char *path, gfx_image_fb_t *out) {
-    return load_image_magic(path, out, 'P', '4');
-}
-
-int gfx_files_pgm_to_framebuffer(const char *path, gfx_image_fb_t *out) {
-    return load_image_magic(path, out, 'P', '5');
-}
-
-int gfx_files_write(const char *out_path, const uint8_t *data, size_t len) {
-    FILE *f = fopen(out_path, "wb");
-    if (!f) {
-        return -1;
-    }
-    size_t ok = fwrite(data, 1, len, f);
-    fclose(f);
-    return ok == len ? 0 : -1;
-}
-
-int gfx_files_save_image(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len) {
-    if (gfx_png_wanted(fb, path)) {
-        return -1;      /* PNG is pngio's: the bindings save it themselves */
-    }
-
-    size_t enc_len;
-    const char *ext;
-    if (gfx_image_encoded_size(fb, &enc_len, &ext) < 0) {
-        return -1;
-    }
-    size_t plen = strlen(path);
-    size_t elen = strlen(ext);
-    int has_ext = (plen > elen + 1 && path[plen - elen - 1] == '.'
-        && memcmp(path + plen - elen, ext, elen) == 0);
-    size_t need = has_ext ? plen : plen + 1 + elen;
-    if (need + 1 > out_path_len) {
-        return -1;
-    }
-    memcpy(out_path, path, plen);
-    if (has_ext) {
-        out_path[plen] = '\0';
-    } else {
-        out_path[plen] = '.';
-        memcpy(out_path + plen + 1, ext, elen);
-        out_path[plen + 1 + elen] = '\0';
-    }
-
-    uint8_t *enc = (uint8_t *)malloc(enc_len ? enc_len : 1);
-    if (!enc) {
-        return -1;
-    }
-    size_t written = 0;
-    if (gfx_image_encode(fb, enc, enc_len, &written) < 0) {
-        free(enc);
-        return -1;
-    }
-    FILE *f = fopen(out_path, "wb");
-    if (!f) {
-        free(enc);
-        return -1;
-    }
-    size_t ok = fwrite(enc, 1, written, f);
-    fclose(f);
-    free(enc);
-    return ok == written ? 0 : -1;
 }
 
 #endif /* GFX_ENABLE_HOST_STDIO */

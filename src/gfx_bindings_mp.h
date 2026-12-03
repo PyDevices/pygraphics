@@ -32,12 +32,18 @@ enum {
     GFXMP_BMP,
 };
 
-/* Shared file-I/O helpers (implemented in gfx_module_mp.c). All raise a Python
- * exception on failure rather than returning an error code. */
-mp_obj_t gfxmp_slurp(const char *path);              /* whole file -> bytes/bytearray */
-void gfxmp_spew(const char *path, mp_obj_t data);    /* write a buffer object to file */
-mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind); /* -> FrameBuffer */
-void gfxmp_save_framebuffer(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len);
+/* Shared file helpers (implemented in gfx_module_mp.c), taking files the way
+ * pngio, jpegio and svgio do. All raise a Python exception on failure. */
+/* A path, read whole; a bytes-like object, as it is; or a binary stream, read
+ * to the end. */
+mp_obj_t gfxmp_read_source(mp_obj_t source);
+/* Write a buffer object to a path, or to a binary stream. */
+void gfxmp_write_target(mp_obj_t target, mp_obj_t data);
+/* An image (PBM, PGM, BMP, or PNG through pngio for GFXMP_ANY) -> FrameBuffer. */
+mp_obj_t gfxmp_load_framebuffer(mp_obj_t source, int expect_kind);
+/* Save fb to a path (given the format's extension unless it has it; returns
+ * the path written) or a binary stream (returns None). */
+mp_obj_t gfxmp_save_framebuffer(const gfx_fb_t *fb, mp_obj_t target);
 
 /* Degrees (arc) or radians (polygon) to the 1/256-turn steps the sine table
  * uses, computed as the pure-Python package computes them, so both draw the

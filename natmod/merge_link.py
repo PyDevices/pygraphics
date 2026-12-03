@@ -22,6 +22,9 @@ import sys
 def main(argv):
     ld, mpy_ld, args = argv[0], argv[1], list(argv[2:])
     objects = [a for a in args if a.endswith(".o")]
+    if not objects:
+        # the qstr scan of the sources, before anything is linked
+        return subprocess.run([sys.executable, mpy_ld, *args]).returncode
     out = args[args.index("-o") + 1]
     merged = os.path.join(os.path.dirname(out), "merged.o")
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge_link.ld")

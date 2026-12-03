@@ -27,7 +27,6 @@
 #include "gfx_capabilities.h"
 #include "gfx_bmp565.h"
 #include "gfx_files.h"
-#include "gfx_png.h"
 
 /* Degrees or radians to the 1/256-turn steps the sine table uses: the
  * pure-Python package's int(deg * (256 / 360)) and int(rad * 40.74366543152521),
@@ -1244,51 +1243,181 @@ static PyObject *framebuffer_scroll(GfxFrameBufferObject *self, PyObject *args) 
     RETURN_AREA_FOR((PyObject *)self, area);
 }
 
-/* Save fb to path: PNG through pngio (omnipython-desktop's, over Pillow) for a
- * ".png" name or an RGB888 framebuffer, the rest through gfx_files.c. NULL on
- * failure, with the error set. */
-static PyObject *cpy_save(const gfx_fb_t *fb, const char *path) {
-    char out_path[512];
-    if (!gfx_png_wanted(fb, path)) {
-        if (gfx_files_save_image(fb, path, out_path, sizeof(out_path)) < 0) {
-            PyErr_SetString(PyExc_ValueError, "save failed");
-            return NULL;
-        }
-        return PyUnicode_FromString(out_path);
-    }
-    size_t plen = strlen(path);
-    int named = gfx_png_named(path);
-    if ((named ? plen : plen + 4) + 1 > sizeof(out_path)) {
-        PyErr_SetString(PyExc_ValueError, "Path too long");
+/* Files, the way pngio, jpegio and svgio take them: a path is opened with
+ * Python's own open(), a bytes-like object is used as it is, and anything else
+ * is a binary stream, read or written. */
+
+static PyObject *cpy_open(PyObject *path, const char *mode) {
+    PyObject *open = PyDict_GetItemString(PyEval_GetBuiltins(), "open");
+    if (open == NULL) {
+        PyErr_SetString(PyExc_RuntimeError, "no open()");
         return NULL;
     }
-    memcpy(out_path, path, plen);
-    if (named) {
-        out_path[plen] = '\0';
-    } else {
-        memcpy(out_path + plen, ".png", 5);
+    return PyObject_CallFunction(open, "Os", path, mode);
+}
+
+/* Close f if it isn't the caller's own object, keeping any error already set. */
+static void cpy_close(PyObject *f, PyObject *caller) {
+    if (f != caller) {
+        PyObject *type, *value, *tb;
+        PyErr_Fetch(&type, &value, &tb);
+        PyObject *r = PyObject_CallMethod(f, "close", NULL);
+        Py_XDECREF(r);
+        if (type != NULL) {
+            PyErr_Restore(type, value, tb);
+        }
     }
-    int fmt;
-    const uint8_t *buf;
-    size_t len;
-    uint8_t *owned;
-    if (gfx_png_source(fb, &fmt, &buf, &len, &owned) < 0) {
+    Py_DECREF(f);
+}
+
+/* A new reference to the source's bytes, or NULL with the error set. */
+static PyObject *cpy_read_source(PyObject *source) {
+    if (!PyUnicode_Check(source) && PyObject_CheckBuffer(source)) {
+        Py_INCREF(source);
+        return source;
+    }
+    PyObject *f = source;
+    if (PyUnicode_Check(source)) {
+        f = cpy_open(source, "rb");
+        if (f == NULL) {
+            return NULL;
+        }
+    } else {
+        Py_INCREF(f);
+    }
+    PyObject *data = PyObject_CallMethod(f, "read", NULL);
+    cpy_close(f, source);
+    return data;
+}
+
+/* Write data to a path or a binary stream: 0, or -1 with the error set. */
+static int cpy_write_target(PyObject *target, PyObject *data) {
+    PyObject *f = target;
+    if (PyUnicode_Check(target)) {
+        f = cpy_open(target, "wb");
+        if (f == NULL) {
+            return -1;
+        }
+    } else {
+        Py_INCREF(f);
+    }
+    PyObject *r = PyObject_CallMethod(f, "write", "O", data);
+    Py_XDECREF(r);
+    cpy_close(f, target);
+    return r == NULL ? -1 : 0;
+}
+
+/* pngio (omnipython-desktop's, over Pillow): pygraphics has no PNG code of
+ * its own. */
+static PyObject *cpy_pngio(void) {
+    PyObject *mod = PyImport_ImportModule("pngio");
+    if (mod == NULL && PyErr_ExceptionMatches(PyExc_ImportError)) {
+        PyErr_SetString(PyExc_ImportError,
+            "PNG needs pngio: install omnipython-desktop and Pillow (pip install pillow)");
+    }
+    return mod;
+}
+
+static PyObject *framebuffer_from_png(PyObject *data) {
+    PyObject *mod = cpy_pngio();
+    if (mod == NULL) {
+        return NULL;
+    }
+    PyObject *dec = PyObject_CallMethod(mod, "PngDecoder", NULL);
+    Py_DECREF(mod);
+    if (dec == NULL) {
+        return NULL;
+    }
+    PyObject *fb = NULL, *buf = NULL, *wh = PyObject_CallMethod(dec, "open", "O", data);
+    int w, h;
+    if (wh != NULL && PyArg_ParseTuple(wh, "ii", &w, &h)) {
+        buf = PyByteArray_FromStringAndSize(NULL, (Py_ssize_t)w * h * 2);
+    }
+    if (buf != NULL) {
+        PyObject *r = PyObject_CallMethod(dec, "decode", "O", buf);
+        if (r != NULL) {
+            Py_DECREF(r);
+            GfxFrameBufferObject *o = PyObject_New(GfxFrameBufferObject, &GfxFrameBufferType);
+            if (o != NULL) {
+                o->buf_obj = NULL;
+                o->no_areas = 0;
+                if (framebuffer_init_from_buffer(buf, w, h, GFX_RGB565, w, o) < 0) {
+                    Py_DECREF(o);
+                } else {
+                    fb = (PyObject *)o;
+                }
+            }
+        }
+    }
+    Py_XDECREF(buf);
+    Py_XDECREF(wh);
+    Py_DECREF(dec);
+    return fb;
+}
+
+/* An image from a path, bytes or a stream: PBM, PGM, BMP, or for kind 0 PNG
+ * too. kind is the magic a named loader wants ("P4", "P5", "BM"), or NULL. */
+static PyObject *cpy_load(PyObject *source, const char *kind) {
+    PyObject *data = cpy_read_source(source);
+    if (data == NULL) {
+        return NULL;
+    }
+    Py_buffer view;
+    if (PyObject_GetBuffer(data, &view, PyBUF_SIMPLE) < 0) {
+        Py_DECREF(data);
+        return NULL;
+    }
+    const uint8_t *bytes = (const uint8_t *)view.buf;
+    size_t len = (size_t)view.len;
+    PyObject *out = NULL;
+    gfx_image_info_t info;
+    if (kind == NULL && gfx_image_is_png(bytes, len)) {
+        PyBuffer_Release(&view);
+        out = framebuffer_from_png(data);
+        Py_DECREF(data);
+        return out;
+    }
+    if (kind != NULL && len >= 2 && (bytes[0] != (uint8_t)kind[0] || bytes[1] != (uint8_t)kind[1])) {
+        PyErr_SetString(PyExc_ValueError, "Unexpected image format");
+    } else if (gfx_image_probe(bytes, len, &info) < 0) {
+        PyErr_SetString(PyExc_ValueError, "Unsupported image");
+    } else {
+        gfx_image_fb_t img = {0};
+        img.buffer = (uint8_t *)malloc(info.buffer_len ? info.buffer_len : 1);
+        if (img.buffer == NULL) {
+            PyErr_NoMemory();
+        } else if (gfx_image_decode(bytes, len, &info, img.buffer, info.buffer_len) < 0) {
+            free(img.buffer);
+            PyErr_SetString(PyExc_ValueError, "Image decode failed");
+        } else {
+            img.buffer_len = info.buffer_len;
+            img.width = info.width;
+            img.height = info.height;
+            img.format = info.format;
+            img.owns_buffer = 1;
+            out = framebuffer_from_image(&img);
+        }
+    }
+    PyBuffer_Release(&view);
+    Py_DECREF(data);
+    return out;
+}
+
+/* fb's pixels as PNG bytes, encoded by pngio. */
+static PyObject *cpy_png_bytes(const gfx_fb_t *fb) {
+    int fmt = gfx_image_pngio_format(fb->format);
+    if (fmt < 0) {
         PyErr_SetString(PyExc_ValueError, "PNG save not supported for this framebuffer format");
         return NULL;
     }
-    PyObject *mod = PyImport_ImportModule("pngio");
+    PyObject *mod = cpy_pngio();
     if (mod == NULL) {
-        gfx_png_release(owned);
-        if (PyErr_ExceptionMatches(PyExc_ImportError)) {
-            PyErr_SetString(PyExc_ImportError,
-                "saving PNG needs pngio: install omnipython-desktop and Pillow (pip install pillow)");
-        }
         return NULL;
     }
     PyObject *png = NULL, *enc = NULL, *src = NULL, *pos = NULL, *kw = NULL, *meth = NULL;
     enc = PyObject_CallMethod(mod, "PngEncoder", NULL);
-    src = PyByteArray_FromStringAndSize((const char *)buf, (Py_ssize_t)len);
-    gfx_png_release(owned);
+    src = PyMemoryView_FromMemory((char *)fb->buf,
+        (Py_ssize_t)gfx_image_pngio_len(fb->format, fb->width, fb->height), PyBUF_READ);
     if (enc && src) {
         meth = PyObject_GetAttrString(enc, "encode");
         pos = Py_BuildValue("(Oii)", src, (int)fb->width, (int)fb->height);
@@ -1303,44 +1432,103 @@ static PyObject *cpy_save(const gfx_fb_t *fb, const char *path) {
     Py_XDECREF(meth);
     Py_XDECREF(pos);
     Py_XDECREF(kw);
-    if (png == NULL) {
+    return png;
+}
+
+/* fb encoded as a save to `path` writes it (NULL: a stream). */
+static PyObject *cpy_encode(const gfx_fb_t *fb, const char *path) {
+    if (gfx_image_png_wanted(fb->format, path)) {
+        return cpy_png_bytes(fb);
+    }
+    size_t enc_len, written = 0;
+    if (gfx_image_encoded_size(fb, &enc_len, NULL) < 0) {
+        PyErr_SetString(PyExc_ValueError, "Cannot encode this framebuffer format");
         return NULL;
     }
-    char *data;
-    Py_ssize_t dlen;
-    if (PyBytes_AsStringAndSize(png, &data, &dlen) < 0) {
-        Py_DECREF(png);
+    PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)enc_len);
+    if (out == NULL) {
         return NULL;
     }
-    int rc = gfx_files_write(out_path, (const uint8_t *)data, (size_t)dlen);
-    Py_DECREF(png);
-    if (rc < 0) {
-        PyErr_SetString(PyExc_OSError, "can't write the PNG");
+    if (gfx_image_encode(fb, (uint8_t *)PyBytes_AS_STRING(out), enc_len, &written) < 0) {
+        Py_DECREF(out);
+        PyErr_SetString(PyExc_ValueError, "Image encode failed");
         return NULL;
     }
-    return PyUnicode_FromString(out_path);
+    return out;
+}
+
+/* Save fb to a path, given the format's extension unless it has it (returns
+ * the path written), or to a binary stream (returns None). NULL on failure,
+ * with the error set. */
+static PyObject *cpy_save(const gfx_fb_t *fb, PyObject *target) {
+    if (!PyUnicode_Check(target)) {
+        PyObject *data = cpy_encode(fb, NULL);
+        if (data == NULL) {
+            return NULL;
+        }
+        int rc = cpy_write_target(target, data);
+        Py_DECREF(data);
+        if (rc < 0) {
+            return NULL;
+        }
+        Py_RETURN_NONE;
+    }
+    const char *path = PyUnicode_AsUTF8(target);
+    if (path == NULL) {
+        return NULL;
+    }
+    const char *ext = "png";
+    size_t plen = strlen(path);
+    int has_ext;
+    if (gfx_image_png_wanted(fb->format, path)) {
+        has_ext = gfx_image_png_named(path);
+    } else {
+        if (gfx_image_encoded_size(fb, NULL, &ext) < 0) {
+            PyErr_SetString(PyExc_ValueError, "Cannot encode this framebuffer format");
+            return NULL;
+        }
+        size_t elen = strlen(ext);
+        has_ext = plen > elen + 1 && path[plen - elen - 1] == '.'
+            && memcmp(path + plen - elen, ext, elen) == 0;
+    }
+    PyObject *named = has_ext ? (Py_INCREF(target), target) : PyUnicode_FromFormat("%s.%s", path, ext);
+    if (named == NULL) {
+        return NULL;
+    }
+    PyObject *data = cpy_encode(fb, PyUnicode_AsUTF8(named));
+    if (data == NULL || cpy_write_target(named, data) < 0) {
+        Py_XDECREF(data);
+        Py_DECREF(named);
+        return NULL;
+    }
+    Py_DECREF(data);
+    return named;
 }
 
 static PyObject *framebuffer_save(GfxFrameBufferObject *self, PyObject *args) {
-    const char *path = "screenshot";
-    if (!PyArg_ParseTuple(args, "|s", &path)) {
+    PyObject *target = NULL;
+    if (!PyArg_ParseTuple(args, "|O", &target)) {
         return NULL;
     }
-    return cpy_save(&self->fb, path);
+    if (target == NULL) {
+        target = PyUnicode_FromString("screenshot");
+        if (target == NULL) {
+            return NULL;
+        }
+        PyObject *out = cpy_save(&self->fb, target);
+        Py_DECREF(target);
+        return out;
+    }
+    return cpy_save(&self->fb, target);
 }
 
 static PyObject *framebuffer_from_file(PyObject *cls, PyObject *args) {
     (void)cls;
-    const char *path;
-    if (!PyArg_ParseTuple(args, "s", &path)) {
+    PyObject *source;
+    if (!PyArg_ParseTuple(args, "O", &source)) {
         return NULL;
     }
-    gfx_image_fb_t img = {0};
-    if (gfx_files_load_image(path, &img) < 0) {
-        PyErr_SetString(PyExc_ValueError, "Unsupported image");
-        return NULL;
-    }
-    return framebuffer_from_image(&img);
+    return cpy_load(source, NULL);
 }
 
 static PyObject *framebuffer_get_width(GfxFrameBufferObject *self, void *closure) {
@@ -1858,73 +2046,61 @@ static PyObject *mod_text16(PyObject *self, PyObject *args, PyObject *kwds) {
 
 static PyObject *mod_load_image(PyObject *self, PyObject *args) {
     (void)self;
-    const char *path;
-    if (!PyArg_ParseTuple(args, "s", &path)) {
+    PyObject *source;
+    if (!PyArg_ParseTuple(args, "O", &source)) {
         return NULL;
     }
-    gfx_image_fb_t img = {0};
-    if (gfx_files_load_image(path, &img) < 0) {
-        PyErr_SetString(PyExc_ValueError, "Unsupported image");
-        return NULL;
-    }
-    return framebuffer_from_image(&img);
+    return cpy_load(source, NULL);
 }
 
 static PyObject *mod_bmp_to_framebuffer(PyObject *self, PyObject *args) {
     (void)self;
-    const char *path;
-    if (!PyArg_ParseTuple(args, "s", &path)) {
+    PyObject *source;
+    if (!PyArg_ParseTuple(args, "O", &source)) {
         return NULL;
     }
-    gfx_image_fb_t img = {0};
-    if (gfx_files_bmp_to_framebuffer(path, &img) < 0) {
-        PyErr_SetString(PyExc_ValueError, "BMP load failed");
-        return NULL;
-    }
-    return framebuffer_from_image(&img);
+    return cpy_load(source, "BM");
 }
 
 static PyObject *mod_pbm_to_framebuffer(PyObject *self, PyObject *args) {
     (void)self;
-    const char *path;
-    if (!PyArg_ParseTuple(args, "s", &path)) {
+    PyObject *source;
+    if (!PyArg_ParseTuple(args, "O", &source)) {
         return NULL;
     }
-    gfx_image_fb_t img = {0};
-    if (gfx_files_pbm_to_framebuffer(path, &img) < 0) {
-        PyErr_SetString(PyExc_ValueError, "PBM load failed");
-        return NULL;
-    }
-    return framebuffer_from_image(&img);
+    return cpy_load(source, "P4");
 }
 
 static PyObject *mod_pgm_to_framebuffer(PyObject *self, PyObject *args) {
     (void)self;
-    const char *path;
-    if (!PyArg_ParseTuple(args, "s", &path)) {
+    PyObject *source;
+    if (!PyArg_ParseTuple(args, "O", &source)) {
         return NULL;
     }
-    gfx_image_fb_t img = {0};
-    if (gfx_files_pgm_to_framebuffer(path, &img) < 0) {
-        PyErr_SetString(PyExc_ValueError, "PGM load failed");
-        return NULL;
-    }
-    return framebuffer_from_image(&img);
+    return cpy_load(source, "P5");
 }
 
 static PyObject *mod_save_image(PyObject *self, PyObject *args) {
     (void)self;
-    PyObject *target;
-    const char *path = "screenshot";
-    if (!PyArg_ParseTuple(args, "O|s", &target, &path)) {
+    PyObject *fb_obj, *target = NULL;
+    if (!PyArg_ParseTuple(args, "O|O", &fb_obj, &target)) {
         return NULL;
     }
-    if (!PyObject_TypeCheck(target, &GfxFrameBufferType)) {
+    if (!PyObject_TypeCheck(fb_obj, &GfxFrameBufferType)) {
         PyErr_SetString(PyExc_TypeError, "FrameBuffer required");
         return NULL;
     }
-    GfxFrameBufferObject *fb = (GfxFrameBufferObject *)target;
-    return cpy_save(&fb->fb, path);
+    GfxFrameBufferObject *fb = (GfxFrameBufferObject *)fb_obj;
+    if (target == NULL) {
+        target = PyUnicode_FromString("screenshot");
+        if (target == NULL) {
+            return NULL;
+        }
+        PyObject *out = cpy_save(&fb->fb, target);
+        Py_DECREF(target);
+        return out;
+    }
+    return cpy_save(&fb->fb, target);
 }
 
 /* ------------------------------------------------------------------------- */
