@@ -747,14 +747,18 @@ class FrameBuffer(_FrameBuffer):
 
     def save(self, filename=None):
         """
-        Save the framebuffer to a file.  The file extension must match the format, otherwise
-        the extension will be appended to the filename.
+        Save the framebuffer to a file or a binary stream.  A path's extension must match the
+        format, otherwise the extension will be appended to it.
 
         Saves 1-bit formats as PBM, 2-bit formats as PGM with max value 3, 4-bit formats as PGM with max value 15,
-        8-bit formats as PGM with max value 255, and 16-bit formats as BMP.
+        8-bit formats as PGM with max value 255, 16-bit formats as BMP, and RGB888 as PNG. A path ending in
+        ``.png`` saves PNG, through ``pngio``.
 
         Args:
-            filename (str): Filename to save to
+            filename (str): Path to save to, or a binary stream to write to
+
+        Returns:
+            The path written, or None for a stream.
         """
         from ._files import save_image
 
@@ -773,10 +777,10 @@ class FrameBuffer(_FrameBuffer):
     @staticmethod
     def from_file(filename):
         """
-        Load a framebuffer from a file.
+        Load a framebuffer from a PBM, PGM, RGB565 BMP or PNG image.
 
         Args:
-            filename (str): Filename to load from
+            filename (str): A path, the file's bytes, or a binary stream to read
 
         Returns:
             FrameBuffer: Image loaded as a framebuffer.

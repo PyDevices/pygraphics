@@ -7,6 +7,7 @@ Covers the formats whose pure-Python read/write paths round-trip cleanly on
 CPython: PBM (MONO_HLSB), PGM (grayscale), and BMP (RGB565).
 """
 
+import io
 import os
 import struct
 import tempfile
@@ -264,6 +265,60 @@ class TestPngSave(_TmpDirTest):
         m.pixel(3, 1, 1)
         im = Image.open(save_image(m, self._path("m.png")))
         self.assertEqual((im.getpixel((3, 1)), im.getpixel((2, 1))), (255, 0))
+        self.assertEqual(im.mode, "1")                     # a one-bit PNG, not widened to grey
+
+    @unittest.skipUnless(_pngio(), "pngio isn't installed")
+    def test_png_loads_through_pngio(self):
+        fb = FrameBuffer(bytearray(3 * 2 * 2), 3, 2, RGB565)
+        for i, v in enumerate((0xF800, 0x07E0, 0x001F, 0xFFFF, 0x1234, 0x0000)):
+            fb.pixel(i % 3, i // 3, v)
+        path = fb.save(self._path("load.png"))
+        with open(path, "rb") as f:
+            data = f.read()
+        for source in (path, data, io.BytesIO(data)):
+            back = load_image(source)
+            self.assertEqual((back.width, back.height, back.format), (3, 2, RGB565))
+            self.assertEqual(bytes(back.buffer), bytes(fb.buffer))
+        self.assertEqual(bytes(FrameBuffer.from_file(path).buffer), bytes(fb.buffer))
+
+
+class TestSourcesAndTargets(_TmpDirTest):
+    """Files are taken the way pngio, jpegio and svgio take them: a path, the
+    file's bytes, or a binary stream."""
+
+    def test_loads_take_bytes_and_streams(self):
+        m = FrameBuffer(bytearray(2 * 3), 10, 3, MONO_HLSB)
+        m.pixel(9, 2, 1)
+        g = FrameBuffer(bytearray(4 * 2), 4, 2, GS8)
+        g.pixel(3, 1, 200)
+        c = FrameBuffer(bytearray(3 * 2 * 2), 3, 2, RGB565)
+        c.pixel(2, 1, 0xABCD)
+        for fb, load in ((m, pbm_to_framebuffer), (g, pgm_to_framebuffer), (c, bmp_to_framebuffer)):
+            with open(fb.save(self._path("src")), "rb") as f:
+                data = f.read()
+            for kind in (bytes, bytearray, memoryview, io.BytesIO):
+                for loader in (load, load_image):
+                    back = loader(kind(data))
+                    self.assertEqual((back.width, back.height, back.format), (fb.width, fb.height, fb.format))
+                    self.assertEqual(bytes(back.buffer), bytes(fb.buffer))
+
+    def test_saves_take_streams(self):
+        g = FrameBuffer(bytearray(4 * 2), 4, 2, GS8)
+        g.pixel(1, 0, 7)
+        out = io.BytesIO()
+        self.assertIsNone(save_image(g, out))
+        with open(save_image(g, self._path("g")), "rb") as f:
+            self.assertEqual(out.getvalue(), f.read())
+        out = io.BytesIO()
+        self.assertIsNone(g.save(out))
+        self.assertEqual(out.getvalue()[:2], b"P5")
+
+    def test_named_loaders_refuse_other_formats(self):
+        g = FrameBuffer(bytearray(4), 2, 2, GS8)
+        out = io.BytesIO()
+        save_image(g, out)
+        with self.assertRaises(ValueError):
+            pbm_to_framebuffer(out.getvalue())
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "gfx_png.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,33 +22,26 @@
 #if GFX_ENABLE_MP_VFS && !MICROPY_ENABLE_DYNRUNTIME
 #include "py/builtin.h"
 #endif
-#if GFX_ENABLE_HOST_STDIO
-#include <stdio.h>
-#endif
-#if GFX_MP_HAS_FILE_IO
-#include "py/mperrno.h"
-#endif
 
 #include "gfx_types_mp.h"
 
 /* ------------------------------------------------------------------ */
-/* File I/O backends: VFS (MicroPython filesystem) preferred, host C   */
-/* stdio as a fallback for non-MicroPython/host builds. All raise on   */
-/* error. These are the only places graphics touches a filesystem.     */
+/* Files, the way pngio, jpegio and svgio take them: a path is opened  */
+/* with the built-in open(), the one Python code calls, so it means    */
+/* the same file it would from Python; a bytes-like object is used as  */
+/* it is; anything else is a binary stream, read or written. These    */
+/* are the only places graphics touches a filesystem.                  */
 /* ------------------------------------------------------------------ */
 
-#if GFX_ENABLE_MP_VFS
-/* Open through the built-in open(), the one Python code calls, so a path means
- * the same file it would from Python. A native .mpy can't reach the VFS layer
- * underneath. Build the mode string at runtime rather than via
- * MP_QSTR_rb/MP_QSTR_wb, so we don't mint qstrs that can collide with the
- * frozen-manifest qstr pool. */
-static mp_obj_t gfxmp_vfs_open(const char *path, const char *mode) {
-    mp_obj_t args[2] = { mp_obj_new_str(path, strlen(path)), mp_obj_new_str(mode, strlen(mode)) };
-    #if MICROPY_ENABLE_DYNRUNTIME
-    return mp_call_function_n_kw(mp_load_global(MP_QSTR_open), MP_ARRAY_SIZE(args), 0, args);
-    #else
+/* Build the mode string at runtime rather than via MP_QSTR_rb/MP_QSTR_wb, so
+ * we don't mint qstrs that can collide with the frozen-manifest qstr pool. A
+ * native .mpy can't reach mp_builtin_open, so it looks open() up by name. */
+static mp_obj_t gfxmp_open(mp_obj_t path, const char *mode) {
+    mp_obj_t args[2] = { path, mp_obj_new_str(mode, strlen(mode)) };
+    #if GFX_ENABLE_MP_VFS && !MICROPY_ENABLE_DYNRUNTIME
     return mp_builtin_open(MP_ARRAY_SIZE(args), args, (mp_map_t *)&mp_const_empty_map);
+    #else
+    return mp_call_function_n_kw(mp_load_global(MP_QSTR_open), MP_ARRAY_SIZE(args), 0, args);
     #endif
 }
 
@@ -58,76 +50,69 @@ static void gfxmp_close(mp_obj_t f) {
     mp_load_method(f, MP_QSTR_close, dest);
     mp_call_method_n_kw(0, 0, dest);
 }
-#endif
 
-mp_obj_t gfxmp_slurp(const char *path) {
-#if GFX_ENABLE_MP_VFS
-    mp_obj_t f = gfxmp_vfs_open(path, "rb");
+mp_obj_t gfxmp_read_source(mp_obj_t source) {
+    mp_buffer_info_t bi;
+    /* A str has the buffer protocol too, so test for a path first. */
+    if (!mp_obj_is_str(source) && mp_get_buffer(source, &bi, MP_BUFFER_READ)) {
+        return source;
+    }
+    mp_obj_t f = source;
+    if (mp_obj_is_str(source)) {
+        f = gfxmp_open(source, "rb");
+    }
     mp_obj_t dest[2];
     mp_load_method(f, MP_QSTR_read, dest);
     mp_obj_t data = mp_call_method_n_kw(0, 0, dest);
-    gfxmp_close(f);
+    if (f != source) {
+        gfxmp_close(f);
+    }
     return data;
-#elif GFX_ENABLE_HOST_STDIO
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        mp_raise_OSError(MP_ENOENT);
-    }
-    fseek(fp, 0, SEEK_END);
-    long n = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (n < 0) {
-        fclose(fp);
-        mp_raise_OSError(MP_EIO);
-    }
-    vstr_t v;
-    vstr_init_len(&v, (size_t)n);
-    if (n > 0 && fread(v.buf, 1, (size_t)n, fp) != (size_t)n) {
-        fclose(fp);
-        vstr_clear(&v);
-        mp_raise_OSError(MP_EIO);
-    }
-    fclose(fp);
-    mp_obj_t data = mp_obj_new_bytes((const byte *)v.buf, v.len);
-    vstr_clear(&v);
-    return data;
-#else
-    (void)path;
-    mp_raise_NotImplementedError(MP_ERROR_TEXT("file I/O is not supported on this build"));
-#endif
 }
 
-void gfxmp_spew(const char *path, mp_obj_t data) {
-#if GFX_ENABLE_MP_VFS
-    mp_obj_t f = gfxmp_vfs_open(path, "wb");
+void gfxmp_write_target(mp_obj_t target, mp_obj_t data) {
+    mp_obj_t f = mp_obj_is_str(target) ? gfxmp_open(target, "wb") : target;
     mp_obj_t dest[3];
     mp_load_method(f, MP_QSTR_write, dest);
     dest[2] = data;
     mp_call_method_n_kw(1, 0, dest);
-    gfxmp_close(f);
-#elif GFX_ENABLE_HOST_STDIO
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
-    FILE *fp = fopen(path, "wb");
-    if (!fp) {
-        mp_raise_OSError(MP_ENOENT);
+    if (f != target) {
+        gfxmp_close(f);
     }
-    if (bi.len) {
-        fwrite(bi.buf, 1, bi.len, fp);
-    }
-    fclose(fp);
-#else
-    (void)path;
-    (void)data;
-    mp_raise_NotImplementedError(MP_ERROR_TEXT("file I/O is not supported on this build"));
-#endif
 }
 
-mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind) {
-    mp_obj_t data = gfxmp_slurp(path);
+/* pngio, which OmniPython firmware has built in; pygraphics has no PNG code
+ * of its own. A missing pngio raises its own ImportError. */
+static mp_obj_t gfxmp_pngio(void) {
+    return mp_import_name(MP_QSTR_pngio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+}
+
+/* A PNG's bytes to an RGB565 FrameBuffer, decoded by pngio. */
+static mp_obj_t gfxmp_png_load(mp_obj_t data) {
+    mp_obj_t dec = mp_call_function_0(mp_load_attr(gfxmp_pngio(), MP_QSTR_PngDecoder));
+    mp_obj_t dest[3];
+    mp_load_method(dec, MP_QSTR_open, dest);
+    dest[2] = data;
+    mp_call_method_n_kw(1, 0, dest);
+    mp_int_t w = mp_obj_get_int(mp_load_attr(dec, MP_QSTR_width));
+    mp_int_t h = mp_obj_get_int(mp_load_attr(dec, MP_QSTR_height));
+    size_t len = (size_t)w * (size_t)h * 2;
+    mp_obj_t buf = mp_obj_new_bytearray_by_ref(len, m_new(uint8_t, len));
+    mp_load_method(dec, MP_QSTR_decode, dest);
+    dest[2] = buf;
+    mp_call_method_n_kw(1, 0, dest);
+    mp_obj_t args[4] = { buf, mp_obj_new_int(w), mp_obj_new_int(h), mp_obj_new_int(GFX_RGB565) };
+    return framebuf_make_new_helper(4, args, MP_BUFFER_WRITE, NULL);
+}
+
+mp_obj_t gfxmp_load_framebuffer(mp_obj_t source, int expect_kind) {
+    mp_obj_t data = gfxmp_read_source(source);
     mp_buffer_info_t bi;
     mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
     const uint8_t *bytes = (const uint8_t *)bi.buf;
+    if (expect_kind == GFXMP_ANY && gfx_image_is_png(bytes, bi.len)) {
+        return gfxmp_png_load(data);
+    }
     if (expect_kind != GFXMP_ANY && bi.len >= 2) {
         int ok = 1;
         if (expect_kind == GFXMP_PBM) {
@@ -160,15 +145,16 @@ mp_obj_t gfxmp_load_framebuffer(const char *path, int expect_kind) {
     return framebuf_make_new_helper(4, tuple, MP_BUFFER_WRITE, NULL);
 }
 
-/* PNG bytes for fb through pngio, which OmniPython firmware has built in;
- * pygraphics has no PNG encoder of its own. */
-/* Encode fb's pixels to PNG bytes with pngio. */
-static mp_obj_t gfxmp_pngio_encode(const gfx_fb_t *fb, int fmt, const uint8_t *buf, size_t len) {
-    mp_obj_t mod = mp_import_name(MP_QSTR_pngio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
-    mp_obj_t enc = mp_call_function_0(mp_load_attr(mod, MP_QSTR_PngEncoder));
+/* fb's pixels as PNG bytes, encoded by pngio. */
+static mp_obj_t gfxmp_png_bytes(const gfx_fb_t *fb) {
+    int fmt = gfx_image_pngio_format(fb->format);
+    if (fmt < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("PNG save not supported for this framebuffer format"));
+    }
+    mp_obj_t enc = mp_call_function_0(mp_load_attr(gfxmp_pngio(), MP_QSTR_PngEncoder));
     mp_obj_t args[7];
     mp_load_method(enc, MP_QSTR_encode, args);
-    args[2] = mp_obj_new_bytearray_by_ref(len, (void *)buf);
+    args[2] = mp_obj_new_bytearray_by_ref(gfx_image_pngio_len(fb->format, fb->width, fb->height), fb->buf);
     args[3] = MP_OBJ_NEW_SMALL_INT(fb->width);
     args[4] = MP_OBJ_NEW_SMALL_INT(fb->height);
     args[5] = MP_OBJ_NEW_QSTR(MP_QSTR_format);
@@ -176,94 +162,57 @@ static mp_obj_t gfxmp_pngio_encode(const gfx_fb_t *fb, int fmt, const uint8_t *b
     return mp_call_method_n_kw(3, 1, args);
 }
 
-static mp_obj_t gfxmp_png_bytes(const gfx_fb_t *fb) {
-    int fmt;
-    const uint8_t *buf;
-    size_t len;
-    uint8_t *owned;
-    if (gfx_png_source(fb, &fmt, &buf, &len, &owned) < 0) {
-        mp_raise_ValueError(MP_ERROR_TEXT("PNG save not supported for this framebuffer format"));
+/* fb encoded as a save to `path` writes it (NULL: a stream, which has no name
+ * to ask for PNG). */
+static mp_obj_t gfxmp_encode(const gfx_fb_t *fb, const char *path) {
+    if (gfx_image_png_wanted(fb->format, path)) {
+        return gfxmp_png_bytes(fb);
     }
-    mp_obj_t png;
-    #if MICROPY_ENABLE_DYNRUNTIME
-    /* A native .mpy can't catch an exception the same way on every port (ESP32
-     * unwinds with setjmp), so a missing pngio raises its own ImportError. Its
-     * copy is on the GC heap, so nothing leaks. */
-    png = gfxmp_pngio_encode(fb, fmt, buf, len);
-    #else
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        png = gfxmp_pngio_encode(fb, fmt, buf, len);
-        nlr_pop();
-    } else {
-        gfx_png_release(owned);
-        if (mp_obj_exception_match(MP_OBJ_FROM_PTR(nlr.ret_val), MP_OBJ_FROM_PTR(&mp_type_ImportError))) {
-            mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("saving PNG needs pngio (omnipython-builds modules/pngio)"));
-        }
-        nlr_jump(nlr.ret_val);
-    }
-    #endif
-    gfx_png_release(owned);
-    return png;
-}
-
-/* Append the codec's file extension to `path` (into out_path) unless already
- * present, then encode `fb` and write it. Raises on unsupported format. */
-void gfxmp_save_framebuffer(const gfx_fb_t *fb, const char *path, char *out_path, size_t out_path_len) {
-    /* PNG for a ".png" name or an RGB888 framebuffer: the rule every saver
-     * shares (gfx_png_wanted), as the pure-Python save_image does. */
-    if (gfx_png_wanted(fb, path)) {
-        size_t plen = strlen(path);
-        int named_png = gfx_png_named(path);
-        size_t need = named_png ? plen : plen + 4;
-        if (need + 1 > out_path_len) {
-            mp_raise_ValueError(MP_ERROR_TEXT("Path too long"));
-        }
-        memcpy(out_path, path, plen);
-        if (named_png) {
-            out_path[plen] = '\0';
-        } else {
-            memcpy(out_path + plen, ".png", 5);
-        }
-        gfxmp_spew(out_path, gfxmp_png_bytes(fb));
-        return;
-    }
-
     size_t enc_len;
-    const char *ext;
-    if (gfx_image_encoded_size(fb, &enc_len, &ext) < 0) {
+    if (gfx_image_encoded_size(fb, &enc_len, NULL) < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("Cannot encode this framebuffer format"));
     }
-
-    /* Build out_path = path, appending ".<ext>" unless it already ends with it. */
-    size_t plen = strlen(path);
-    size_t elen = strlen(ext);
-    int has_ext = 0;
-    if (plen > elen + 1 && path[plen - elen - 1] == '.'
-        && memcmp(path + plen - elen, ext, elen) == 0) {
-        has_ext = 1;
-    }
-    size_t need = has_ext ? plen : plen + 1 + elen;
-    if (need + 1 > out_path_len) {
-        mp_raise_ValueError(MP_ERROR_TEXT("Path too long"));
-    }
-    memcpy(out_path, path, plen);
-    if (has_ext) {
-        out_path[plen] = '\0';
-    } else {
-        out_path[plen] = '.';
-        memcpy(out_path + plen + 1, ext, elen);
-        out_path[plen + 1 + elen] = '\0';
-    }
-
     uint8_t *enc = m_new(uint8_t, enc_len);
     size_t written = 0;
     if (gfx_image_encode(fb, enc, enc_len, &written) < 0) {
         m_del(uint8_t, enc, enc_len);
         mp_raise_ValueError(MP_ERROR_TEXT("Image encode failed"));
     }
-    mp_obj_t buf = mp_obj_new_bytearray_by_ref(written, enc);
-    gfxmp_spew(out_path, buf);
+    return mp_obj_new_bytearray_by_ref(written, enc);
+}
+
+mp_obj_t gfxmp_save_framebuffer(const gfx_fb_t *fb, mp_obj_t target) {
+    if (!mp_obj_is_str(target)) {
+        gfxmp_write_target(target, gfxmp_encode(fb, NULL));
+        return mp_const_none;
+    }
+    /* A path gets the format's extension unless it already ends with it. */
+    const char *path = mp_obj_str_get_str(target);
+    const char *ext = "png";
+    int has_ext;
+    size_t plen = strlen(path);
+    if (gfx_image_png_wanted(fb->format, path)) {
+        has_ext = gfx_image_png_named(path);
+    } else {
+        if (gfx_image_encoded_size(fb, NULL, &ext) < 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("Cannot encode this framebuffer format"));
+        }
+        size_t elen = strlen(ext);
+        has_ext = plen > elen + 1 && path[plen - elen - 1] == '.'
+            && memcmp(path + plen - elen, ext, elen) == 0;
+    }
+    if (!has_ext) {
+        size_t elen = strlen(ext);
+        char *named = m_new(char, plen + elen + 2);
+        memcpy(named, path, plen);
+        named[plen] = '.';
+        memcpy(named + plen + 1, ext, elen + 1);
+        target = mp_obj_new_str(named, plen + elen + 1);
+        m_del(char, named, plen + elen + 2);
+        path = mp_obj_str_get_str(target);
+    }
+    gfxmp_write_target(target, gfxmp_encode(fb, path));
+    return target;
 }
 
 static mp_obj_framebuf_t *framebuf_from_obj(mp_obj_t obj) {
@@ -330,7 +279,7 @@ mp_obj_t gfx_area_mp_result(mp_obj_t canvas, const gfx_area_t *a) {
 }
 
 static mp_obj_t framebuf_from_file_fun(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_ANY);
+    return gfxmp_load_framebuffer(path_in, GFXMP_ANY);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(framebuf_from_file_fun_obj, framebuf_from_file_fun);
 static MP_DEFINE_CONST_STATICMETHOD_OBJ(framebuf_from_file_obj, MP_ROM_PTR(&framebuf_from_file_fun_obj));
@@ -864,10 +813,7 @@ static MP_DEFINE_CONST_FUN_OBJ_3(framebuf_scroll_obj, framebuf_scroll);
 
 static mp_obj_t framebuf_save(size_t n_args, const mp_obj_t *args) {
     mp_obj_framebuf_t *self = framebuf_from_obj(args[0]);
-    const char *path = n_args >= 2 ? mp_obj_str_get_str(args[1]) : "screenshot";
-    char out_path[256];
-    gfxmp_save_framebuffer(&self->fb, path, out_path, sizeof(out_path));
-    return mp_obj_new_str(out_path, strlen(out_path));
+    return gfxmp_save_framebuffer(&self->fb, n_args >= 2 ? args[1] : MP_OBJ_NEW_QSTR(MP_QSTR_screenshot));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_save_obj, 1, 2, framebuf_save);
 

@@ -985,6 +985,23 @@ static int parse_font_height_from_name(const char *path, int *height) {
     return 0;
 }
 
+#if !GFX_BUILTIN_FONTS
+/* A built-in font's bytes from pygraphics._font_8x<height>, the pure-Python
+ * package's own font file, installed beside this module in the pygraphics
+ * folder. The module stays in sys.modules, which keeps the bytes alive while
+ * the C draws with them. */
+void gfx_font_python_data(int height, const uint8_t **data, size_t *len) {
+    qstr name = height == 14 ? MP_QSTR__font_8x14 : height == 16 ? MP_QSTR__font_8x16 : MP_QSTR__font_8x8;
+    mp_obj_t from = MP_OBJ_NEW_QSTR(name);
+    mp_obj_t pkg = mp_import_name(MP_QSTR_pygraphics, mp_obj_new_tuple(1, &from), MP_OBJ_NEW_SMALL_INT(0));
+    mp_obj_t font = mp_load_attr(mp_import_from(pkg, name), MP_QSTR_FONT);
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(font, &bi, MP_BUFFER_READ);
+    *data = (const uint8_t *)bi.buf;
+    *len = bi.len;
+}
+#endif
+
 static mp_obj_t font_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args_in) {
     enum { ARG_font_data, ARG_height };
     GFX_ARG_TABLE mp_arg_t allowed_args[] = {
@@ -1009,15 +1026,17 @@ static mp_obj_t font_make_new(const mp_obj_type_t *type, size_t n_args, size_t n
             if (height == 0) {
                 height = 8;
             }
-            /* Read the glyph file through the active file backend and keep the
-             * bytes alive in data_obj; the font borrows the buffer. */
-            mp_obj_t data = gfxmp_slurp(path);
+            /* Read the glyph file and keep the bytes alive in data_obj; the
+             * font borrows the buffer. */
+            mp_obj_t data = gfxmp_read_source(font_arg);
             mp_buffer_info_t bufinfo;
             mp_get_buffer_raise(data, &bufinfo, MP_BUFFER_READ);
             o->data_obj = data;
             o->path_obj = font_arg;
             gfx_font_init_from_data(&o->font, bufinfo.buf, bufinfo.len, height);
         } else {
+            /* glyph bytes, or a binary stream read to the end */
+            font_arg = gfxmp_read_source(font_arg);
             mp_buffer_info_t bufinfo;
             mp_get_buffer_raise(font_arg, &bufinfo, MP_BUFFER_READ);
             o->data_obj = font_arg;
@@ -1140,7 +1159,7 @@ static mp_obj_t font_export(mp_obj_t self_in, mp_obj_t filename_in) {
     vstr_add_str(&v, "\nFONT = memoryview(_FONT)\n");
     mp_obj_t data = mp_obj_new_bytes((const byte *)v.buf, v.len);
     vstr_clear(&v);
-    gfxmp_spew(mp_obj_str_get_str(filename_in), data);
+    gfxmp_write_target(filename_in, data);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(font_export_obj, font_export);
@@ -1276,12 +1295,13 @@ static mp_obj_t bmp565_save(size_t n_args, const mp_obj_t *args) {
     } else if (self->filename_obj != mp_const_none) {
         path = mp_obj_str_get_str(self->filename_obj);
     }
-    char out_path[512];
 #if GFX_ENABLE_HOST_STDIO
     /* Host build keeps auto-versioning and can save a streamed source. */
+    char out_path[512];
     if (gfx_bmp565_save_versioned(&self->bmp, path, out_path, sizeof(out_path)) < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("BMP save failed"));
     }
+    return mp_obj_new_str(out_path, strlen(out_path));
 #else
     if (!self->bmp.buffer) {
         mp_raise_ValueError(MP_ERROR_TEXT("BMP save failed"));
@@ -1293,9 +1313,8 @@ static mp_obj_t bmp565_save(size_t n_args, const mp_obj_t *args) {
         .format = GFX_RGB565,
         .stride = self->bmp.width,
     };
-    gfxmp_save_framebuffer(&fb, path ? path : "image.bmp", out_path, sizeof(out_path));
+    return gfxmp_save_framebuffer(&fb, path ? mp_obj_new_str(path, strlen(path)) : mp_obj_new_str("image.bmp", 9));
 #endif
-    return mp_obj_new_str(out_path, strlen(out_path));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(bmp565_save_obj, 1, 2, bmp565_save);
 
@@ -1337,19 +1356,18 @@ static mp_obj_t bmp565_make_new(const mp_obj_type_t *type, size_t n_args, size_t
         o->buf_obj = source;
         gfx_bmp565_init_from_buffer(&o->bmp, bufinfo.buf, bufinfo.len, width, height);
     } else if (filename != mp_const_none) {
-        const char *path = mp_obj_str_get_str(filename);
 #if GFX_ENABLE_HOST_STDIO
         /* Row-by-row streaming from disk is only available on the host stdio
          * backend; other ports fall through to a full in-RAM load below. */
         if (parsed[ARG_streamed].u_bool) {
-            if (gfx_bmp565_open_stream(path, &o->bmp) < 0) {
+            if (gfx_bmp565_open_stream(mp_obj_str_get_str(filename), &o->bmp) < 0) {
                 mp_raise_ValueError(MP_ERROR_TEXT("BMP load failed"));
             }
             o->bmp.mirrored = parsed[ARG_mirrored].u_bool;
             return MP_OBJ_FROM_PTR(o);
         }
 #endif
-        mp_obj_t data = gfxmp_slurp(path);
+        mp_obj_t data = gfxmp_read_source(filename);
         mp_buffer_info_t src;
         mp_get_buffer_raise(data, &src, MP_BUFFER_READ);
         gfx_image_info_t info;
@@ -1899,22 +1917,22 @@ static mp_obj_t mod_text(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args)
 static MP_DEFINE_CONST_FUN_OBJ_KW(mod_text_obj, 4, mod_text);
 
 static mp_obj_t mod_load_image(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_ANY);
+    return gfxmp_load_framebuffer(path_in, GFXMP_ANY);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_load_image_obj, mod_load_image);
 
 static mp_obj_t mod_bmp_to_framebuffer(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_BMP);
+    return gfxmp_load_framebuffer(path_in, GFXMP_BMP);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_bmp_to_framebuffer_obj, mod_bmp_to_framebuffer);
 
 static mp_obj_t mod_pbm_to_framebuffer(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_PBM);
+    return gfxmp_load_framebuffer(path_in, GFXMP_PBM);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_pbm_to_framebuffer_obj, mod_pbm_to_framebuffer);
 
 static mp_obj_t mod_pgm_to_framebuffer(mp_obj_t path_in) {
-    return gfxmp_load_framebuffer(mp_obj_str_get_str(path_in), GFXMP_PGM);
+    return gfxmp_load_framebuffer(path_in, GFXMP_PGM);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_pgm_to_framebuffer_obj, mod_pgm_to_framebuffer);
 
@@ -1924,10 +1942,7 @@ static mp_obj_t mod_save_image(size_t n_args, const mp_obj_t *args) {
     if (!mp_get_framebuf(args[0], &fb)) {
         mp_raise_TypeError(MP_ERROR_TEXT("FrameBuffer required"));
     }
-    const char *path = n_args >= 2 ? mp_obj_str_get_str(args[1]) : "screenshot";
-    char out_path[256];
-    gfxmp_save_framebuffer(&fb.fb, path, out_path, sizeof(out_path));
-    return mp_obj_new_str(out_path, strlen(out_path));
+    return gfxmp_save_framebuffer(&fb.fb, n_args >= 2 ? args[1] : MP_OBJ_NEW_QSTR(MP_QSTR_screenshot));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_image_obj, 1, 2, mod_save_image);
 

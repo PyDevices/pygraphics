@@ -4,7 +4,7 @@
 MPY_DIR ?= ../../micropython
 MOD = pygraphics
 SRC = pygraphics_natmod.c gfx_framebuffer.c gfx_shapes.c gfx_draw.c gfx_font.c \
-    gfx_bmp565.c gfx_files.c gfx_png.c gfx_capabilities.c
+    gfx_bmp565.c gfx_files.c gfx_capabilities.c
 vpath gfx_%.c ../src
 ARCH ?= x64
 
@@ -34,3 +34,10 @@ $(BUILD)/natmod_init.c: gen_init.py $(wildcard ../src/*_mp.c) | $(BUILD)
 # mpy_ld finds qstrs by scanning the files it's given, and the C here is
 # included, not listed, so hand it every source too.
 $(CONFIG_H): $(wildcard ../src/*_mp.c) natmod_shims.h $(BUILD)/natmod_init.c
+
+# What to install: the native module as pygraphics/__init__.mpy, beside the
+# font files it imports the first time it draws text in each size.
+package: all
+	$(Q)mkdir -p dist-$(ARCH)/pygraphics
+	$(Q)cp $(MOD).mpy dist-$(ARCH)/pygraphics/__init__.mpy
+	$(Q)cp ../lib/pygraphics/_font_8x*.py dist-$(ARCH)/pygraphics/

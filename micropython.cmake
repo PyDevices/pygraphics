@@ -24,12 +24,28 @@ target_sources(pygraphics INTERFACE
     ${PYGRAPHICS_MOD_DIR}/src/gfx_font.c
     ${PYGRAPHICS_MOD_DIR}/src/gfx_bmp565.c
     ${PYGRAPHICS_MOD_DIR}/src/gfx_files.c
-    ${PYGRAPHICS_MOD_DIR}/src/gfx_png.c
     ${PYGRAPHICS_MOD_DIR}/src/gfx_capabilities.c
     ${PYGRAPHICS_MOD_DIR}/src/gfx_area_mp.c
 )
 
-target_include_directories(pygraphics INTERFACE ${PYGRAPHICS_MOD_DIR}/src)
+# The built-in fonts' bytes live in lib/pygraphics/_font_8x*.py. Their C headers
+# are generated into the build folder at configure time; editing a font file
+# configures again.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(PYGRAPHICS_FONT_DIR ${CMAKE_CURRENT_BINARY_DIR}/pygraphics-fonts)
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${PYGRAPHICS_MOD_DIR}/scripts/gen_font_headers.py ${PYGRAPHICS_FONT_DIR}
+    RESULT_VARIABLE PYGRAPHICS_FONTS_RESULT)
+if(NOT PYGRAPHICS_FONTS_RESULT EQUAL 0)
+    message(FATAL_ERROR "pygraphics: scripts/gen_font_headers.py failed")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${PYGRAPHICS_MOD_DIR}/lib/pygraphics/_font_8x8.py
+    ${PYGRAPHICS_MOD_DIR}/lib/pygraphics/_font_8x14.py
+    ${PYGRAPHICS_MOD_DIR}/lib/pygraphics/_font_8x16.py
+    ${PYGRAPHICS_MOD_DIR}/scripts/gen_font_headers.py)
+
+target_include_directories(pygraphics INTERFACE ${PYGRAPHICS_MOD_DIR}/src ${PYGRAPHICS_FONT_DIR})
 target_compile_options(pygraphics INTERFACE
     -Wno-unused-function
     -Wno-sign-compare
