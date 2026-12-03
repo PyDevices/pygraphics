@@ -25,9 +25,10 @@ def crop_rgb565_buffer(buf, src_w, src_x, src_y, crop_w, crop_h):
 class ClippedCanvas:
     """Proxy that restricts drawing on ``canvas`` to ``clip``.
 
-    Drawing methods that intersect the clip region are forwarded to the
-    underlying canvas; pixels outside the clip are ignored. Unknown attributes
-    fall through to ``canvas`` via ``__getattr__``.
+    Every drawing method (pixels, lines, rectangles, circles, ellipses, arcs,
+    triangles, polygons, gradients, blits and text) changes only the pixels
+    inside the clip. Other attributes fall through to ``canvas`` via
+    ``__getattr__``; ``scroll`` is one of them and moves the whole canvas.
     """
 
     def __init__(self, canvas, clip):
@@ -189,6 +190,96 @@ class ClippedCanvas:
                 bpp = 2
             buf = crop_buffer(buf, w, dx, dy, hit.w, hit.h, bpp)
         return blit_transparent(self._canvas, buf, hit.x, hit.y, hit.w, hit.h, key)
+
+    def rect(self, x, y, w, h, c, f=False):
+        """Draw a rectangle clipped to this region. Returns the drawn ``Area``."""
+        from . import _shapes
+
+        return _shapes.rect(self, x, y, w, h, c, f)
+
+    def line(self, x1, y1, x2, y2, c):
+        """Draw a line clipped to this region. Returns the drawn ``Area``."""
+        from . import _shapes
+
+        return _shapes.line(self, x1, y1, x2, y2, c)
+
+    def round_rect(self, x, y, w, h, r, c, f=False):
+        """Draw a rounded rectangle clipped to this region."""
+        from . import _shapes
+
+        return _shapes.round_rect(self, x, y, w, h, r, c, f)
+
+    def circle(self, x, y, r, c, f=False):
+        """Draw a circle clipped to this region."""
+        from . import _shapes
+
+        return _shapes.circle(self, x, y, r, c, f)
+
+    def ellipse(self, x, y, r1, r2, c, f=False, m=0b1111, w=None, h=None):
+        """Draw an ellipse clipped to this region."""
+        from . import _shapes
+
+        return _shapes.ellipse(self, x, y, r1, r2, c, f, m, w, h)
+
+    def arc(self, x, y, r, a0, a1, c):
+        """Draw an arc clipped to this region."""
+        from . import _shapes
+
+        return _shapes.arc(self, x, y, r, a0, a1, c)
+
+    def triangle(self, x0, y0, x1, y1, x2, y2, c, f=False):
+        """Draw a triangle clipped to this region."""
+        from . import _shapes
+
+        return _shapes.triangle(self, x0, y0, x1, y1, x2, y2, c, f)
+
+    def poly(self, x, y, coords, c, f=False):
+        """Draw a polygon from flat coordinates, clipped to this region."""
+        from . import _shapes
+
+        return _shapes.poly(self, x, y, coords, c, f)
+
+    def polygon(self, points, x, y, color, angle=0, center_x=0, center_y=0):
+        """Draw a polygon from a point list, clipped to this region."""
+        from . import _shapes
+
+        return _shapes.polygon(self, points, x, y, color, angle, center_x, center_y)
+
+    def gradient_rect(self, x, y, w, h, c1, c2=None, vertical=True):
+        """Fill a rectangle with a gradient, clipped to this region."""
+        from . import _shapes
+
+        return _shapes.gradient_rect(self, x, y, w, h, c1, c2, vertical)
+
+    def blit(self, source, x, y, key=-1, palette=None):
+        """Copy ``source`` onto the canvas, clipped to this region."""
+        from . import _shapes
+
+        return _shapes.blit(self, source, x, y, key, palette)
+
+    def blit_alpha(self, buf, x, y, w, h, color):
+        """Blend ``color`` through an alpha mask, cropped to the clip.
+
+        Args:
+            buf: One alpha byte per pixel, ``w * h`` of them, row by row.
+            x: Destination x.
+            y: Destination y.
+            w: Mask width.
+            h: Mask height.
+            color: Tint color.
+
+        Returns:
+            Clipped destination ``Area``, or ``None`` if no overlap.
+        """
+        hit = intersect_rect(x, y, w, h, self._clip)
+        if hit is None:
+            return None
+        dx = hit.x - x
+        dy = hit.y - y
+        if dx or dy or hit.w != w or hit.h != h:
+            buf = crop_buffer(buf, w, dx, dy, hit.w, hit.h, 1)
+        self._canvas.blit_alpha(buf, hit.x, hit.y, hit.w, hit.h, color)
+        return _result(self, hit)
 
     def text(self, s, x, y, c=1, scale=1, inverted=False, font_data=None, height=8):
         """Draw romfont text clipped to this region.
