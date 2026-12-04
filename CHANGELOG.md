@@ -1,3 +1,8 @@
+## v0.3.0 (2026-12-04)
+
+- build: license as a classifier, so older setuptools build the extension (#124)
+- ClippedCanvas: every shape call stays inside the clip (#118)
+
 ## v0.2.3.dev0 (2026-12-03)
 
 - natmod: each release carries the native module for five architectures (#115)
