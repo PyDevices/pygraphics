@@ -93,6 +93,31 @@ void gfx_clipped_canvas_init(gfx_clipped_canvas_t *cc, const gfx_canvas_t *paren
     cc->base.blit_rect = parent->blit_rect ? clipped_blit_rect : NULL;
 }
 
+void gfx_shapes_scroll_region(const gfx_canvas_t *canvas, const gfx_area_t *clip, int xstep, int ystep) {
+    gfx_area_t bounds = gfx_area_from_rect(0, 0, canvas->width, canvas->height);
+    gfx_area_t region = gfx_area_clip(clip, &bounds);
+    if (region.w <= 0 || region.h <= 0 || (xstep == 0 && ystep == 0)) {
+        return;
+    }
+    if ((xstep < 0 ? -xstep : xstep) >= region.w || (ystep < 0 ? -ystep : ystep) >= region.h) {
+        return;
+    }
+    /* Walk away from the direction of travel so a pixel is read before it is
+     * overwritten. */
+    int x0 = xstep < 0 ? region.x : region.x + region.w - 1;
+    int x1 = xstep < 0 ? region.x + region.w + xstep : region.x + xstep - 1;
+    int dx = xstep < 0 ? 1 : -1;
+    int y0 = ystep < 0 ? region.y : region.y + region.h - 1;
+    int y1 = ystep < 0 ? region.y + region.h + ystep : region.y + ystep - 1;
+    int dy = ystep < 0 ? 1 : -1;
+    for (int y = y0; y != y1; y += dy) {
+        for (int x = x0; x != x1; x += dx) {
+            int c = canvas->pixel(canvas->ctx, x - xstep, y - ystep, 0, 0);
+            canvas->pixel(canvas->ctx, x, y, c, 1);
+        }
+    }
+}
+
 gfx_area_t gfx_shapes_pixel(const gfx_canvas_t *canvas, int x, int y, int c) {
     canvas->pixel(canvas->ctx, x, y, c, 1);
     return gfx_area_from_rect(x, y, 1, 1);

@@ -272,7 +272,17 @@ static inline mp_obj_t framebuf_area(const mp_obj_framebuf_t *self, const gfx_ar
 
 mp_obj_t gfx_area_mp_result(mp_obj_t canvas, const gfx_area_t *a) {
     mp_obj_t native = mp_obj_cast_to_native_base(canvas, MP_OBJ_FROM_PTR(&mp_type_framebuf));
-    if (native != MP_OBJ_NULL && !((mp_obj_framebuf_t *)MP_OBJ_TO_PTR(native))->areas) {
+    if (native != MP_OBJ_NULL) {
+        if (!((mp_obj_framebuf_t *)MP_OBJ_TO_PTR(native))->areas) {
+            return mp_const_none;
+        }
+        return gfx_area_mp_from_gfx(a);
+    }
+    /* Any other canvas turns areas off with a false _areas attribute, as in
+     * the pure-Python package. */
+    mp_obj_t dest[2];
+    mp_load_method_maybe(canvas, MP_QSTR__areas, dest);
+    if (dest[0] != MP_OBJ_NULL && dest[1] == MP_OBJ_NULL && !mp_obj_is_true(dest[0])) {
         return mp_const_none;
     }
     return gfx_area_mp_from_gfx(a);

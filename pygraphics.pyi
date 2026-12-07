@@ -1336,8 +1336,8 @@ class ClippedCanvas:
 
     Every drawing method (pixels, lines, rectangles, circles, ellipses, arcs,
     triangles, polygons, gradients, blits and text) changes only the pixels
-    inside the clip. Other attributes fall through to ``canvas``; ``scroll``
-    is one of them and moves the whole canvas.
+    inside the clip, and ``scroll`` moves only what is inside it. Other
+    attributes fall through to ``canvas``.
     """
 
     def __init__(self, canvas, clip: Area) -> None:
@@ -1355,6 +1355,9 @@ class ClippedCanvas:
     @property
     def height(self) -> int:
         """Underlying canvas height in pixels."""
+
+    def scroll(self, xstep: int, ystep: int) -> None:
+        """Shift the clip's contents by (xstep, ystep) pixels, leaving the rest alone."""
 
     def pixel(self, x: int, y: int, c: int | None = None) -> Area | int:
         """Get or set a pixel if ``(x, y)`` is inside the clip.

@@ -27,8 +27,8 @@ class ClippedCanvas:
 
     Every drawing method (pixels, lines, rectangles, circles, ellipses, arcs,
     triangles, polygons, gradients, blits and text) changes only the pixels
-    inside the clip. Other attributes fall through to ``canvas`` via
-    ``__getattr__``; ``scroll`` is one of them and moves the whole canvas.
+    inside the clip, and ``scroll`` moves only what is inside it. Other
+    attributes fall through to ``canvas`` via ``__getattr__``.
     """
 
     def __init__(self, canvas, clip):
@@ -250,6 +250,33 @@ class ClippedCanvas:
         from . import _shapes
 
         return _shapes.gradient_rect(self, x, y, w, h, c1, c2, vertical)
+
+    def scroll(self, xstep, ystep):
+        """Shift the clip's contents by (xstep, ystep) pixels.
+
+        Pixels outside the clip stay as they are, and pixels shifted in from
+        beyond the clip's edge keep their old value, as `FrameBuffer.scroll`
+        does.
+
+        Args:
+            xstep: Pixels to move right (negative moves left).
+            ystep: Pixels to move down (negative moves up).
+        """
+        hit = self._clip.clip(Area(0, 0, self._canvas.width, self._canvas.height))
+        if hit.w <= 0 or hit.h <= 0 or (not xstep and not ystep):
+            return
+        if abs(xstep) >= hit.w or abs(ystep) >= hit.h:
+            return
+        pixel = self._canvas.pixel
+        # Start at the edge the pixels move toward, so each is read before it is overwritten.
+        xs = range(hit.x, hit.x + hit.w) if xstep < 0 else range(hit.x + hit.w - 1, hit.x - 1, -1)
+        ys = range(hit.y, hit.y + hit.h) if ystep < 0 else range(hit.y + hit.h - 1, hit.y - 1, -1)
+        for y in ys:
+            sy = y - ystep
+            for x in xs:
+                sx = x - xstep
+                if hit.x <= sx < hit.x + hit.w and hit.y <= sy < hit.y + hit.h:
+                    pixel(x, y, pixel(sx, sy))
 
     def blit(self, source, x, y, key=-1, palette=None):
         """Copy ``source`` onto the canvas, clipped to this region."""

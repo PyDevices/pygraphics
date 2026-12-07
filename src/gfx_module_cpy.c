@@ -102,11 +102,25 @@ static PyObject *area_or_none_from_gfx(const gfx_area_t *a) {
     return area_from_gfx(a);
 }
 
-/* True when obj is a FrameBuffer made with areas=False: its drawing calls
- * return None instead of a new Area. */
+/* True when obj turns areas off: a FrameBuffer made with areas=False, or any
+ * other canvas whose _areas attribute is false (as in the pure-Python
+ * package). Drawing calls then return None instead of a new Area. */
 static int areas_off(PyObject *obj) {
-    return obj != NULL && PyObject_TypeCheck(obj, &GfxFrameBufferType)
-        && ((GfxFrameBufferObject *)obj)->no_areas;
+    if (obj == NULL) {
+        return 0;
+    }
+    if (PyObject_TypeCheck(obj, &GfxFrameBufferType)) {
+        return ((GfxFrameBufferObject *)obj)->no_areas;
+    }
+    PyObject *flag = PyObject_GetAttrString(obj, "_areas");
+    if (flag == NULL) {
+        PyErr_Clear();
+        return 0;
+    }
+    int off = PyObject_IsTrue(flag) == 0;
+    Py_DECREF(flag);
+    PyErr_Clear();
+    return off;
 }
 
 /* Return what a drawing call on canvas gives back, but surface any pending
@@ -3041,7 +3055,25 @@ static PyObject *clipped_blit_alpha(GfxClippedCanvasObject *self, PyObject *args
     RETURN_AREA_FOR(self->canvas_obj, hit);
 }
 
+/* Scroll only the clip's contents, not the whole canvas. */
+static PyObject *clipped_scroll(GfxClippedCanvasObject *self, PyObject *args) {
+    int xstep, ystep;
+    if (!PyArg_ParseTuple(args, "ii", &xstep, &ystep)) {
+        return NULL;
+    }
+    cpy_canvas_slot_t slot;
+    if (cpy_canvas_resolve(self->canvas_obj, &slot) < 0) {
+        return NULL;
+    }
+    gfx_shapes_scroll_region(&slot.canvas, &self->clip, xstep, ystep);
+    if (PyErr_Occurred()) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
 static PyMethodDef clipped_canvas_methods[] = {
+    {"scroll", (PyCFunction)clipped_scroll, METH_VARARGS, NULL},
     {"pixel", (PyCFunction)clipped_pixel, METH_VARARGS, NULL},
     {"fill", (PyCFunction)clipped_fill, METH_VARARGS, NULL},
     {"fill_rect", (PyCFunction)clipped_fill_rect, METH_VARARGS, NULL},

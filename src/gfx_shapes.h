@@ -19,6 +19,11 @@ typedef struct {
 
 void gfx_clipped_canvas_init(gfx_clipped_canvas_t *cc, const gfx_canvas_t *parent, const gfx_area_t *clip);
 
+/* Shift the pixels of the part of `clip` that lies on the canvas by (xstep, ystep),
+ * leaving everything else alone. Pixels shifted in from outside the region keep
+ * their old value, as FrameBuffer.scroll does. */
+void gfx_shapes_scroll_region(const gfx_canvas_t *canvas, const gfx_area_t *clip, int xstep, int ystep);
+
 gfx_area_t gfx_shapes_pixel(const gfx_canvas_t *canvas, int x, int y, int c);
 gfx_area_t gfx_shapes_hline(const gfx_canvas_t *canvas, int x, int y, int w, int c);
 gfx_area_t gfx_shapes_vline(const gfx_canvas_t *canvas, int x, int y, int h, int c);
