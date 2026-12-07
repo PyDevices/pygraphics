@@ -870,7 +870,7 @@ static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         if (attr == MP_QSTR_width || attr == MP_QSTR_height) {
             dest[0] = mp_load_attr(self->canvas_obj, attr);
             return;
-        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16 || attr == MP_QSTR_blit_alpha || attr == MP_QSTR_blit || attr == MP_QSTR_rect || attr == MP_QSTR_round_rect || attr == MP_QSTR_circle || attr == MP_QSTR_ellipse || attr == MP_QSTR_line || attr == MP_QSTR_arc || attr == MP_QSTR_triangle || attr == MP_QSTR_gradient_rect || attr == MP_QSTR_poly || attr == MP_QSTR_polygon) {
+        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16 || attr == MP_QSTR_blit_alpha || attr == MP_QSTR_scroll || attr == MP_QSTR_blit || attr == MP_QSTR_rect || attr == MP_QSTR_round_rect || attr == MP_QSTR_circle || attr == MP_QSTR_ellipse || attr == MP_QSTR_line || attr == MP_QSTR_arc || attr == MP_QSTR_triangle || attr == MP_QSTR_gradient_rect || attr == MP_QSTR_poly || attr == MP_QSTR_polygon) {
             /* Defer to locals_dict (attr runs first). */
             dest[1] = MP_OBJ_SENTINEL;
             return;
@@ -1598,8 +1598,8 @@ static mp_obj_t mod_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args)
     };
     mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all(n_args, args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
-    mp_obj_framebuf_t dest;
-    if (!mp_get_framebuf(parsed[ARG_dest].u_obj, &dest)) {
+    mp_canvas_slot_t dest;
+    if (!mp_canvas_resolve(parsed[ARG_dest].u_obj, &dest)) {
         mp_raise_TypeError(MP_ERROR_TEXT("canvas required"));
     }
     mp_obj_framebuf_t source;
@@ -1965,6 +1965,18 @@ static mp_obj_t clipped_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_a
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(clipped_blit_obj, 4, clipped_blit);
 
+/* Scroll only the clip's contents, not the whole canvas. */
+static mp_obj_t clipped_scroll(mp_obj_t self_in, mp_obj_t xstep_in, mp_obj_t ystep_in) {
+    mp_obj_clipped_canvas_t *self = MP_OBJ_TO_PTR(self_in);
+    mp_canvas_slot_t slot;
+    if (!mp_canvas_resolve(self->canvas_obj, &slot)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("canvas required"));
+    }
+    gfx_shapes_scroll_region(&slot.canvas, &self->clip, mp_obj_get_int(xstep_in), mp_obj_get_int(ystep_in));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(clipped_scroll_obj, clipped_scroll);
+
 /* The shape calls are the module functions with the ClippedCanvas as their
  * canvas: it resolves as a canvas whose pixel and fill_rect only reach the clip. */
 #if !MICROPY_ENABLE_DYNRUNTIME
@@ -1982,6 +1994,7 @@ static const mp_rom_map_elem_t clipped_canvas_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_text16), MP_ROM_PTR(&clipped_text16_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_alpha), MP_ROM_PTR(&clipped_blit_alpha_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit), MP_ROM_PTR(&clipped_blit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_scroll), MP_ROM_PTR(&clipped_scroll_obj) },
     { MP_ROM_QSTR(MP_QSTR_rect), MP_ROM_PTR(&mod_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_round_rect), MP_ROM_PTR(&mod_round_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_circle), MP_ROM_PTR(&mod_circle_obj) },
