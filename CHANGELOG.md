@@ -1,3 +1,7 @@
+## v0.3.1.dev0 (2026-12-07)
+
+- Any canvas: native blit, areas=False and ClippedCanvas.scroll (#126)
+
 ## v0.3.0 (2026-12-04)
 
 - build: license as a classifier, so older setuptools build the extension (#124)
