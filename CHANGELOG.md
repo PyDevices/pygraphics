@@ -1,3 +1,7 @@
+## v0.3.1rc1 (2026-12-09)
+
+- Release workflows: wait until the library index records each release (#128)
+
 ## v0.3.1.dev0 (2026-12-07)
 
 - Any canvas: native blit, areas=False and ClippedCanvas.scroll (#126)
