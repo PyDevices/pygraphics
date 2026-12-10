@@ -49,7 +49,7 @@
 #define GFX_MHMSB    4
 #define GFX_GS2_HMSB 5
 #define GFX_GS8      6
-#define GFX_RGB888   7
+#define GFX_RGB888   16 /* extensions start above framebuf's numbers */
 
 #define GFX_MONO_VLSB GFX_MVLSB
 #define GFX_MONO_HLSB GFX_MHLSB
