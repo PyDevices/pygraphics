@@ -9,7 +9,7 @@ Format constants match MicroPython ``framebuf`` where applicable:
 * ``MONO_VLSB``, ``MONO_HLSB``, ``MONO_HMSB`` — 1-bit
 * ``GS2_HMSB``, ``GS4_HMSB``, ``GS8`` — greyscale
 * ``RGB565`` — 16-bit color
-* ``RGB888`` — 24-bit color (pygraphics extension; value ``7``)
+* ``RGB888`` — 24-bit color (pygraphics extension; value ``16``, above ``framebuf``'s numbers)
 """
 
 import sys
@@ -56,7 +56,7 @@ RGB565 = _framebuf.RGB565
 _FrameBuffer = _framebuf.FrameBuffer
 
 # PyDevices extension — not in MicroPython framebuf
-RGB888 = 7
+RGB888 = 16
 
 
 def _format_name(fmt):

@@ -168,11 +168,12 @@ def load_image(source):
 def _png_bytes(fb):
     """``fb``'s pixels as a PNG, encoded by ``pngio``. pygraphics has no PNG
     code of its own."""
-    pngio = _pngio()
-    fmt = {RGB565: "RGB565", RGB888: "RGB888", GS8: "GS8", MONO_HLSB: "MONO_HLSB"}.get(fb.format)
-    if fmt is None:
+    if fb.format not in (RGB565, RGB888, GS8, MONO_HLSB):
         raise ValueError(f"PNG save not supported for format {fb.format}")
-    return pngio.PngEncoder().encode(fb.buffer, fb.width, fb.height, format=getattr(pngio, fmt))
+    pngio = _pngio()
+    if pngio.RGB565 != RGB565:
+        raise ImportError("pngio is older than pygraphics: its formats aren't framebuf's numbers")
+    return pngio.PngEncoder().encode(fb.buffer, fb.width, fb.height, format=fb.format)
 
 
 def _encode(fb, png):

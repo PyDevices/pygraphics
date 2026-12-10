@@ -281,6 +281,31 @@ class TestPngSave(_TmpDirTest):
             self.assertEqual(bytes(back.buffer), bytes(fb.buffer))
         self.assertEqual(bytes(FrameBuffer.from_file(path).buffer), bytes(fb.buffer))
 
+    def test_pngio_shares_framebufs_numbers(self):
+        # pygraphics hands pngio the framebuffer's own format number, so a
+        # pngio that numbers its formats another way must stop the save.
+        import sys
+        import types
+
+        old = types.ModuleType("pngio")
+        old.RGB565, old.GS8, old.RGB888, old.MONO_HLSB = 0, 1, 2, 3
+        old.PngEncoder = lambda: self.fail("an old pngio was asked to encode")
+        saved = sys.modules.get("pngio")
+        sys.modules["pngio"] = old
+        try:
+            with self.assertRaises(ImportError):
+                FrameBuffer(bytearray(8), 2, 2, RGB565).save(self._path("old.png"))
+        finally:
+            if saved is None:
+                del sys.modules["pngio"]
+            else:
+                sys.modules["pngio"] = saved
+        if _pngio():
+            import pngio
+
+            self.assertEqual((pngio.RGB565, pngio.GS8, pngio.MONO_HLSB, pngio.RGB888),
+                             (RGB565, GS8, MONO_HLSB, RGB888))
+
 
 class TestSourcesAndTargets(_TmpDirTest):
     """Files are taken the way pngio, jpegio and svgio take them: a path, the

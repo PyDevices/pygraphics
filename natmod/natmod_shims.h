@@ -10,6 +10,7 @@
 
 // Builtin types the function table doesn't carry, looked up by name.
 #define mp_type_MemoryError (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_MemoryError)))
+#define mp_type_ImportError (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_ImportError)))
 #define mp_type_slice (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_slice)))
 #define mp_type_staticmethod (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_staticmethod)))
 #define mp_type_float (*(mp_obj_type_t *)(mp_load_global(MP_QSTR_float)))

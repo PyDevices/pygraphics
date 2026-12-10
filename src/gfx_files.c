@@ -391,19 +391,9 @@ int gfx_image_png_wanted(int format, const char *path) {
     return format == GFX_RGB888 || (path != NULL && gfx_image_png_named(path));
 }
 
-int gfx_image_pngio_format(int format) {
-    switch (format) {
-        case GFX_RGB565:
-            return GFX_PNGIO_RGB565;
-        case GFX_GS8:
-            return GFX_PNGIO_GS8;
-        case GFX_RGB888:
-            return GFX_PNGIO_RGB888;
-        case GFX_MHLSB:
-            return GFX_PNGIO_MONO_HLSB;
-        default:
-            return -1;
-    }
+int gfx_image_png_takes(int format) {
+    return format == GFX_RGB565 || format == GFX_GS8 || format == GFX_RGB888
+        || format == GFX_MHLSB;
 }
 
 int gfx_image_is_png(const uint8_t *data, size_t len) {

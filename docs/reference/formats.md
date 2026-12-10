@@ -15,7 +15,9 @@
 
 The first seven are `framebuf`'s formats with `framebuf`'s numbering, so a
 buffer laid out for `framebuf` works here unchanged. `RGB888` is pygraphics'
-own; its bytes are stored red, green, blue.
+own; its bytes are stored red, green, blue. It is numbered 16, above
+`framebuf`'s numbers, and `pngio` uses the same numbers for the formats it
+takes, so `fb.format` passes straight to it.
 
 ## Which file each format saves as
 

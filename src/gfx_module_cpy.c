@@ -1419,13 +1419,23 @@ static PyObject *cpy_load(PyObject *source, const char *kind) {
 
 /* fb's pixels as PNG bytes, encoded by pngio. */
 static PyObject *cpy_png_bytes(const gfx_fb_t *fb) {
-    int fmt = gfx_image_pngio_format(fb->format);
-    if (fmt < 0) {
+    if (!gfx_image_png_takes(fb->format)) {
         PyErr_SetString(PyExc_ValueError, "PNG save not supported for this framebuffer format");
         return NULL;
     }
     PyObject *mod = cpy_pngio();
     if (mod == NULL) {
+        return NULL;
+    }
+    PyObject *rgb565 = PyObject_GetAttrString(mod, "RGB565");
+    long pngio_rgb565 = rgb565 ? PyLong_AsLong(rgb565) : -1;
+    Py_XDECREF(rgb565);
+    if (pngio_rgb565 != GFX_RGB565) {
+        if (!PyErr_Occurred() || PyErr_ExceptionMatches(PyExc_AttributeError)) {
+            PyErr_SetString(PyExc_ImportError,
+                "pngio is older than pygraphics: its formats aren't framebuf's numbers");
+        }
+        Py_DECREF(mod);
         return NULL;
     }
     PyObject *png = NULL, *enc = NULL, *src = NULL, *pos = NULL, *kw = NULL, *meth = NULL;
@@ -1435,7 +1445,7 @@ static PyObject *cpy_png_bytes(const gfx_fb_t *fb) {
     if (enc && src) {
         meth = PyObject_GetAttrString(enc, "encode");
         pos = Py_BuildValue("(Oii)", src, (int)fb->width, (int)fb->height);
-        kw = Py_BuildValue("{s:i}", "format", fmt);
+        kw = Py_BuildValue("{s:i}", "format", (int)fb->format);
         if (meth && pos && kw) {
             png = PyObject_Call(meth, pos, kw);
         }

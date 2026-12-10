@@ -147,18 +147,21 @@ mp_obj_t gfxmp_load_framebuffer(mp_obj_t source, int expect_kind) {
 
 /* fb's pixels as PNG bytes, encoded by pngio. */
 static mp_obj_t gfxmp_png_bytes(const gfx_fb_t *fb) {
-    int fmt = gfx_image_pngio_format(fb->format);
-    if (fmt < 0) {
+    if (!gfx_image_png_takes(fb->format)) {
         mp_raise_ValueError(MP_ERROR_TEXT("PNG save not supported for this framebuffer format"));
     }
-    mp_obj_t enc = mp_call_function_0(mp_load_attr(gfxmp_pngio(), MP_QSTR_PngEncoder));
+    mp_obj_t pngio = gfxmp_pngio();
+    if (mp_obj_get_int(mp_load_attr(pngio, MP_QSTR_RGB565)) != GFX_RGB565) {
+        mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("pngio is older than pygraphics: its formats aren't framebuf's numbers"));
+    }
+    mp_obj_t enc = mp_call_function_0(mp_load_attr(pngio, MP_QSTR_PngEncoder));
     mp_obj_t args[7];
     mp_load_method(enc, MP_QSTR_encode, args);
     args[2] = mp_obj_new_bytearray_by_ref(gfx_image_pngio_len(fb->format, fb->width, fb->height), fb->buf);
     args[3] = MP_OBJ_NEW_SMALL_INT(fb->width);
     args[4] = MP_OBJ_NEW_SMALL_INT(fb->height);
     args[5] = MP_OBJ_NEW_QSTR(MP_QSTR_format);
-    args[6] = MP_OBJ_NEW_SMALL_INT(fmt);
+    args[6] = MP_OBJ_NEW_SMALL_INT(fb->format);
     return mp_call_method_n_kw(3, 1, args);
 }
 
