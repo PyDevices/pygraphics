@@ -166,8 +166,26 @@ names the architectures, the MicroPython release they're built against and its
 workflow builds each one, checks its header against that, and runs the x64 one
 through the compare on the unix port. The OmniPython index serves the file that
 fits a board as `pygraphics/__init__.mpy`, and omip falls back to the pure
-package on a board none fits. To build one by hand:
+package on a board none fits.
+
+To build a native `.mpy`, check out the MicroPython and shared build kit
+commits in [`DEPENDENCIES.lock`](DEPENDENCIES.lock). From the pygraphics
+checkout, with the target compiler, `pyelftools` and `ar` installed, run
 
 ```sh
-make -C natmod MPY_DIR=<micropython checkout at that release> ARCH=xtensawin
+(
+    set -e
+    while read -r name url commit; do
+        case "$name" in ''|\#*) continue ;; esac
+        dir="natmod/.deps/$name"
+        git init -q "$dir"
+        git -C "$dir" fetch --depth 1 "$url" "$commit"
+        git -C "$dir" checkout --detach FETCH_HEAD
+    done < DEPENDENCIES.lock
+    make -C natmod MPY_DIR=.deps/micropython ARCH=xtensawin package
+)
 ```
+
+`make package` stages `pygraphics/__init__.mpy` and its font modules under
+`natmod/dist-xtensawin/`. Set `MPY_DIR` and `NATMOD_DIR` to use existing
+checkouts of MicroPython and the kit's `natmod/` directory at those commits.
