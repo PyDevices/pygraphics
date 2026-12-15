@@ -13,6 +13,7 @@ on:
       - 'src/**'
       - 'lib/pygraphics/_font_*.py'
       - 'scripts/gen_font_headers.py'
+      - 'DEPENDENCIES.lock'
       - 'package.json'
       - 'VERSION'
       - '.github/workflows/natmod.yml'
@@ -22,6 +23,7 @@ on:
       - 'src/**'
       - 'lib/pygraphics/_font_*.py'
       - 'scripts/gen_font_headers.py'
+      - 'DEPENDENCIES.lock'
       - 'package.json'
       - '.github/workflows/natmod.yml'
   release:
@@ -49,6 +51,7 @@ jobs:
     outputs:
       archs: ${{ steps.read.outputs.archs }}
       micropython: ${{ steps.read.outputs.micropython }}
+      omnipython-builds: ${{ steps.read.outputs.omnipython-builds }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,7 +59,16 @@ jobs:
       - id: read
         run: |
           echo "archs=$(jq -c '.native_release.archs' package.json)" >> "$GITHUB_OUTPUT"
-          echo "micropython=$(jq -r '.native_release.micropython' package.json)" >> "$GITHUB_OUTPUT"
+          if [[ ! -f DEPENDENCIES.lock && -f natmod/gen_init.py ]]; then
+            # Older release tags build with their own kit and MicroPython tag.
+            echo "micropython=$(jq -r '.native_release.micropython' package.json)" >> "$GITHUB_OUTPUT"
+          else
+            for dependency in micropython omnipython-builds; do
+              commit=$(awk -v name="$dependency" '$1 == name { print $3 }' DEPENDENCIES.lock)
+              [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit for $dependency"; exit 1; }
+              echo "$dependency=$commit" >> "$GITHUB_OUTPUT"
+            done
+          fi
 
   build:
     needs: plan
@@ -77,6 +89,13 @@ jobs:
           repository: micropython/micropython
           ref: ${{ needs.plan.outputs.micropython }}
           path: micropython
+      - uses: actions/checkout@v7
+        if: needs.plan.outputs.omnipython-builds != ''
+        with:
+          repository: PyDevices/omnipython-builds
+          ref: ${{ needs.plan.outputs.omnipython-builds }}
+          path: omnipython-builds
+          sparse-checkout: natmod
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -109,7 +128,9 @@ jobs:
 
       # One job at a time: the Makefile's build folder is made by the first rule that needs it.
       - name: Build natmod for ${{ matrix.arch }}
-        run: make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" ARCH=${{ matrix.arch }}
+        run: |
+          make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
+            NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }}
 
       - name: Check the header against package.json
         run: |

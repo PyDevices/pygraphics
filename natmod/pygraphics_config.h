@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT
+
+#define PYGRAPHICS_USER_C_MODULE (1)
+#define GFX_ENABLE_HOST_STDIO (0)
+#define GFX_ENABLE_MP_VFS (1)
+#define GFX_FILE_STATE
+#define GFX_BUILTIN_FONTS (0)
+#define NATMOD_FAST_MEMCPY (1)
