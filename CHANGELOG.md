@@ -1,3 +1,8 @@
+## v0.3.1rc2 (2026-12-16)
+
+- pygraphics: build native modules with the shared MicroPython kit (#131)
+- pygraphics: RGB888 is 16; PNG saves pass the format straight to pngio (#130)
+
 ## v0.3.1rc1 (2026-12-09)
 
 - Release workflows: wait until the library index records each release (#128)
