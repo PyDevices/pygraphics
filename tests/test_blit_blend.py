@@ -10,11 +10,20 @@ package beside it and checks the two draw the same pixels.
 
 import math
 import random
+import struct
 import unittest
 
 import _env  # noqa: F401
 import pygraphics
-from pygraphics import GS8, MONO_VLSB, RGB565, RGB888, Area, ClippedCanvas, FrameBuffer
+from pygraphics import (
+    GS8,
+    MONO_VLSB,
+    RGB565,
+    RGB888,
+    Area,
+    ClippedCanvas,
+    FrameBuffer,
+)
 
 BPP = {RGB565: 2, RGB888: 3, GS8: 1}
 BACKGROUND = {RGB565: 0x1234, RGB888: 0x336699, GS8: 0x40}
@@ -200,6 +209,38 @@ class TestExactTransforms(unittest.TestCase):
                 self.assertEqual(area, Area(1, 2, len(want[0]), len(want)), (fmt, angle))
                 self.assertEqual(self.cut(fb, len(want[0]), len(want)), want, (fmt, angle))
 
+    def test_quarter_turns_survive_a_30_bit_float(self):
+        # CircuitPython's OBJ_REPR_C floats drop the 2 low mantissa bits of every
+        # result. Feed the pure-Python conversion numbers that do the same; the
+        # native module converts in C, where plain floats are all there is to test.
+
+        def f30(x):
+            bits = struct.unpack("<I", struct.pack("<f", x))[0] & ~3
+            return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+        class Float30(float):
+            def __mul__(self, other):
+                return Float30(f30(float.__mul__(self, other)))
+
+            __rmul__ = __mul__
+
+            def __truediv__(self, other):
+                return Float30(f30(float.__truediv__(self, other)))
+
+        pure = hasattr(pygraphics, "_blend")
+        if not pure:
+            Float30 = float  # noqa: N806
+        else:
+            self.assertEqual(int(Float30(90) * f30(65536 / 360)), 16383)  # the old order misses
+        for turns, angle in ((1, 90), (2, 180), (3, 270), (0, 360), (3, -90)):
+            if pure:
+                self.assertEqual(pygraphics._blend.angle_to_u(Float30(angle)), angle * 65536 // 360, angle)
+            for fmt in FORMATS:
+                rows, fb, area = self.draw(fmt, angle=Float30(angle))
+                want = rot_ccw(rows, turns)
+                self.assertEqual(area, Area(1, 2, len(want[0]), len(want)), (fmt, angle))
+                self.assertEqual(self.cut(fb, len(want[0]), len(want)), want, (fmt, angle))
+
     def test_flips(self):
         for fmt in FORMATS:
             rows, fb, area = self.draw(fmt, scale=-1.0, scale_y=1.0)
@@ -375,8 +416,8 @@ class TestClipping(unittest.TestCase):
                     area = fb.blit_blend(buf, alpha, x, y, w, h, **kw)
                     self.assertEqual(pixels(fb), self.reference(fmt, buf, alpha, x, y, w, h, **kw), (fmt, kw, x, y))
                     if area.w:
-                        self.assertTrue(0 <= area.x and area.x + area.w <= self.SIZE, area)
-                        self.assertTrue(0 <= area.y and area.y + area.h <= self.SIZE, area)
+                        self.assertTrue(area.x >= 0 and area.x + area.w <= self.SIZE, area)
+                        self.assertTrue(area.y >= 0 and area.y + area.h <= self.SIZE, area)
 
     def test_returns_the_clipped_area(self):
         _, buf = source(GS8, 10, 10)

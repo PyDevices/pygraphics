@@ -1239,7 +1239,7 @@ static int cpy_blend_params(double scale, PyObject *scale_y, double angle, int o
         || !(angle >= -1.0e6 && angle <= 1.0e6)) {
         return GFX_BLEND_TOO_LARGE;
     }
-    out->angle_u = (int)(angle * (65536.0 / 360.0));
+    out->angle_u = (int)(angle * 65536.0 / 360.0);
     out->opacity = opacity;
     return GFX_BLEND_OK;
 }

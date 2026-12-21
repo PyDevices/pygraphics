@@ -154,12 +154,16 @@ uses.
 The call returns the part of the box that landed inside the framebuffer as an
 `Area`, or `Area(0, 0, 0, 0)` when nothing was drawn. On a `ClippedCanvas` it
 returns `None` for nothing drawn, as the canvas's other calls do. It works on
-`RGB565`, `RGB888` and `GS8`, reads both buffers where they live, and
-raises a `ValueError` for any other format, a buffer shorter than `w * h`
-pixels, an `opacity` outside 0 to 255, or a scale, size or angle too large to
-work out (a scale beyond 1024, a width or height beyond 32767). It uses
-whole-number arithmetic only, so the compiled module, the pure-Python package
-and the native `.mpy` draw the same pixels.
+`RGB565`, `RGB888` and `GS8`, and raises a `ValueError` for any other format,
+a buffer shorter than `w * h` pixels, an `opacity` outside 0 to 255, or a scale, size or angle too large to
+work out (a scale beyond 1024, a width or height beyond 32767). `scale` and
+`angle` are converted from floating point once per call; after that every pixel
+is worked out with whole-number arithmetic, so the compiled module, the
+pure-Python package and the native `.mpy` draw the same pixels.
+
+`FrameBuffer.blit_blend` allocates no buffers. `ClippedCanvas.blit_blend`
+allocates a temporary colour buffer and alpha buffer, sized to the visible
+region, when a sprite crosses the clip.
 
 ## Turn a picture into Python source
 

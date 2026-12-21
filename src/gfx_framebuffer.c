@@ -504,10 +504,22 @@ static void blend_sin_cos(int u, int *s, int *c) {
     *c = (c0 + (((c1 - c0) * f) >> 8)) * 2;
 }
 
-/* n / d rounded toward zero, which is what Python's version spells out. */
-static int64_t blend_div(int64_t n, int64_t d) {
-    int neg = (n < 0) != (d < 0);
-    uint64_t q = (uint64_t)(n < 0 ? -n : n) / (uint64_t)(d < 0 ? -d : d);
+/* (v * 65536) / d rounded toward zero, which is what Python's version spells
+   out. Long division in 32-bit steps: the native .mpy has no 64-bit divide. */
+static int64_t blend_div(int v, int d) {
+    int neg = (v < 0) != (d < 0);
+    uint32_t n = (uint32_t)(v < 0 ? -(int64_t)v : v);
+    uint32_t m = (uint32_t)(d < 0 ? -(int64_t)d : d);
+    uint64_t q = n / m;
+    uint32_t r = n % m;
+    for (int i = 0; i < 16; i++) {
+        r <<= 1;
+        q <<= 1;
+        if (r >= m) {
+            r -= m;
+            q |= 1;
+        }
+    }
     return neg ? -(int64_t)q : (int64_t)q;
 }
 
@@ -540,10 +552,10 @@ int gfx_blend_plan(gfx_blend_plan_t *p, int w, int h, int scale_x_q, int scale_y
     p->bw = (int)((bwq + 65535) >> 16);
     p->bh = (int)((bhq + 65535) >> 16);
     p->fast = scale_x_q == 65536 && scale_y_q == 65536 && (angle_u & 0xFFFF) == 0;
-    p->a = blend_div((int64_t)c * 65536, scale_x_q);
-    p->b = blend_div(-(int64_t)s * 65536, scale_x_q);
-    p->c = blend_div((int64_t)s * 65536, scale_y_q);
-    p->d = blend_div((int64_t)c * 65536, scale_y_q);
+    p->a = blend_div(c, scale_x_q);
+    p->b = blend_div(-s, scale_x_q);
+    p->c = blend_div(s, scale_y_q);
+    p->d = blend_div(c, scale_y_q);
     return GFX_BLEND_OK;
 }
 

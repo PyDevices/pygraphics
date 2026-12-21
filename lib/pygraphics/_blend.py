@@ -29,7 +29,7 @@ def scale_q(scale):
 def angle_to_u(angle):
     """Return a counter-clockwise angle in degrees as 1/65536 of a turn."""
     _check(-1000000 <= angle <= 1000000, "size, scale or angle out of range")
-    return int(angle * (65536 / 360))
+    return int(angle * 65536 / 360)
 
 
 def sin_cos(u):
@@ -130,7 +130,9 @@ def draw(fb, bpp, bits, buf, alpha, x, y, w, h, p, opacity):
             ks = range((k_row - y) * w + (x0 - x), (k_row - y) * w + (x1 - x))
         else:
             ks = sources(p, w, h, x0 - x, k_row - y, x1 - x0, 1)
-        for i, k in zip(range(x0, x1), ks):
+        i = x0 - 1
+        for k in ks:
+            i += 1
             if k < 0:
                 continue
             al = 255 if alpha is None else alpha[k]

@@ -590,7 +590,7 @@ static mp_obj_t framebuf_blit_alpha(size_t n_args, const mp_obj_t *args_in) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_blit_alpha_obj, 7, 7, framebuf_blit_alpha);
 
 #if MICROPY_PY_BUILTINS_FLOAT || MICROPY_ENABLE_DYNRUNTIME
-static int gfxmp_blend_scaled(mp_obj_t value, int limit, mp_obj_t factor) {
+static int gfxmp_blend_scaled(mp_obj_t value, int limit, mp_obj_t factor, int divisor) {
     mp_obj_t lo = MP_OBJ_NEW_SMALL_INT(-limit);
     mp_obj_t hi = MP_OBJ_NEW_SMALL_INT(limit);
     if (!mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE_EQUAL, value, lo))
@@ -598,15 +598,18 @@ static int gfxmp_blend_scaled(mp_obj_t value, int limit, mp_obj_t factor) {
         mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: size, scale or angle out of range"));
     }
     mp_obj_t scaled = mp_binary_op(MP_BINARY_OP_MULTIPLY, value, factor);
+    if (divisor != 1) {
+        /* Multiply first: dividing 65536 by 360 first loses bits under a 30-bit float. */
+        scaled = mp_binary_op(MP_BINARY_OP_TRUE_DIVIDE, scaled, MP_OBJ_NEW_SMALL_INT(divisor));
+    }
     return mp_obj_get_int(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_int), scaled));
 }
 
 void gfxmp_blend_params(mp_obj_t scale, mp_obj_t scale_y, mp_obj_t angle, gfxmp_blend_t *out) {
     mp_obj_t one_turn = MP_OBJ_NEW_SMALL_INT(65536);
-    out->scale_x_q = gfxmp_blend_scaled(scale, 1024, one_turn);
-    out->scale_y_q = scale_y == mp_const_none ? out->scale_x_q : gfxmp_blend_scaled(scale_y, 1024, one_turn);
-    out->angle_u = gfxmp_blend_scaled(angle, 1000000,
-        mp_binary_op(MP_BINARY_OP_TRUE_DIVIDE, MP_OBJ_NEW_SMALL_INT(65536), MP_OBJ_NEW_SMALL_INT(360)));
+    out->scale_x_q = gfxmp_blend_scaled(scale, 1024, one_turn, 1);
+    out->scale_y_q = scale_y == mp_const_none ? out->scale_x_q : gfxmp_blend_scaled(scale_y, 1024, one_turn, 1);
+    out->angle_u = gfxmp_blend_scaled(angle, 1000000, one_turn, 360);
 }
 #else
 /* No float objects: whole scales and whole degrees. */
