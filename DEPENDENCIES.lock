@@ -1,3 +1,3 @@
 # Native .mpy build inputs: name, clone URL, full commit SHA.
 micropython https://github.com/micropython/micropython.git 0fd6c573ea815774668bbb16b8e197c8822368b2
-omnipython-builds https://github.com/PyDevices/omnipython-builds.git 0ebcb5d7edff6b95705bf5ba904efaee86bde531
+omnipython-builds https://github.com/PyDevices/omnipython-builds.git 690b297a2c345c6e80fc438f86ea5d6aa1c974c0
