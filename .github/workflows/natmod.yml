@@ -129,8 +129,14 @@ jobs:
       # One job at a time: the Makefile's build folder is made by the first rule that needs it.
       - name: Build natmod for ${{ matrix.arch }}
         run: |
-          make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
-            NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }}
+          if [[ -f omnipython-builds/natmod/evidence.py ]]; then
+            make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
+              NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }} \
+              natmod-evidence NATMOD_ASSET="$GITHUB_WORKSPACE/out/pygraphics-${{ matrix.arch }}.mpy"
+          else
+            make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
+              NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }}
+          fi
 
       - name: Check the header against package.json
         run: |
@@ -146,7 +152,9 @@ jobs:
           print("%s: .mpy %s for %s" % (path, found, arch))
           EOF
           mkdir -p out
-          cp pygraphics/natmod/pygraphics.mpy "out/pygraphics-${{ matrix.arch }}.mpy"
+          if [[ ! -f "out/pygraphics-${{ matrix.arch }}.mpy" ]]; then
+            cp pygraphics/natmod/pygraphics.mpy "out/pygraphics-${{ matrix.arch }}.mpy"
+          fi
 
       # x64 runs here, so it gets the whole compare: the native package as omip
       # lays it out, against the pure-Python package, on a MicroPython with no
@@ -169,7 +177,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pygraphics-${{ matrix.arch }}
-          path: out/pygraphics-${{ matrix.arch }}.mpy
+          path: |
+            out/pygraphics-${{ matrix.arch }}.mpy
+            out/pygraphics-${{ matrix.arch }}.mpy.json
           if-no-files-found: error
 
   attach:
@@ -188,4 +198,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release-ref }}
-        run: gh release upload "$TAG" out/*.mpy --clobber -R "$GITHUB_REPOSITORY"
+        run: |
+          for asset in out/*.mpy; do
+            test -f "$asset.json" || { echo "Missing evidence for $asset"; exit 1; }
+          done
+          gh release upload "$TAG" out/*.mpy out/*.mpy.json --clobber -R "$GITHUB_REPOSITORY"
