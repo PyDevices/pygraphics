@@ -589,6 +589,83 @@ static mp_obj_t framebuf_blit_alpha(size_t n_args, const mp_obj_t *args_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(framebuf_blit_alpha_obj, 7, 7, framebuf_blit_alpha);
 
+#if MICROPY_PY_BUILTINS_FLOAT || MICROPY_ENABLE_DYNRUNTIME
+static int gfxmp_blend_scaled(mp_obj_t value, int limit, mp_obj_t factor, int divisor) {
+    mp_obj_t lo = MP_OBJ_NEW_SMALL_INT(-limit);
+    mp_obj_t hi = MP_OBJ_NEW_SMALL_INT(limit);
+    if (!mp_obj_is_true(mp_binary_op(MP_BINARY_OP_MORE_EQUAL, value, lo))
+        || !mp_obj_is_true(mp_binary_op(MP_BINARY_OP_LESS_EQUAL, value, hi))) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: size, scale or angle out of range"));
+    }
+    mp_obj_t scaled = mp_binary_op(MP_BINARY_OP_MULTIPLY, value, factor);
+    if (divisor != 1) {
+        /* Multiply first: dividing 65536 by 360 first loses bits under a 30-bit float. */
+        scaled = mp_binary_op(MP_BINARY_OP_TRUE_DIVIDE, scaled, MP_OBJ_NEW_SMALL_INT(divisor));
+    }
+    return mp_obj_get_int(mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_int), scaled));
+}
+
+void gfxmp_blend_params(mp_obj_t scale, mp_obj_t scale_y, mp_obj_t angle, gfxmp_blend_t *out) {
+    mp_obj_t one_turn = MP_OBJ_NEW_SMALL_INT(65536);
+    out->scale_x_q = gfxmp_blend_scaled(scale, 1024, one_turn, 1);
+    out->scale_y_q = scale_y == mp_const_none ? out->scale_x_q : gfxmp_blend_scaled(scale_y, 1024, one_turn, 1);
+    out->angle_u = gfxmp_blend_scaled(angle, 1000000, one_turn, 360);
+}
+#else
+/* No float objects: whole scales and whole degrees. */
+void gfxmp_blend_params(mp_obj_t scale, mp_obj_t scale_y, mp_obj_t angle, gfxmp_blend_t *out) {
+    mp_int_t sx = mp_obj_get_int(scale);
+    mp_int_t sy = scale_y == mp_const_none ? sx : mp_obj_get_int(scale_y);
+    mp_int_t deg = mp_obj_get_int(angle);
+    if (sx < -1024 || sx > 1024 || sy < -1024 || sy > 1024 || deg < -1000000 || deg > 1000000) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: size, scale or angle out of range"));
+    }
+    out->scale_x_q = (int)(sx * 65536);
+    out->scale_y_q = (int)(sy * 65536);
+    out->angle_u = (int)((long long)deg * 65536 / 360);
+}
+#endif
+
+void gfxmp_blend_raise(int rc, int format) {
+    if (rc == GFX_BLEND_BAD_FORMAT) {
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("blit_blend: unsupported format %s"), gfx_format_name(format));
+    } else if (rc == GFX_BLEND_BAD_SIZE) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: negative width or height"));
+    } else if (rc == GFX_BLEND_SHORT_BUFFER) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: buffer shorter than w*h pixels"));
+    } else if (rc == GFX_BLEND_SHORT_ALPHA) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: alpha shorter than w*h"));
+    } else if (rc == GFX_BLEND_BAD_OPACITY) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: opacity must be 0 to 255"));
+    } else if (rc == GFX_BLEND_TOO_LARGE) {
+        mp_raise_ValueError(MP_ERROR_TEXT("blit_blend: size, scale or angle out of range"));
+    }
+}
+
+static mp_obj_t framebuf_blit_blend(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = { GFXMP_BLEND_ARGS };
+    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
+    mp_obj_framebuf_t *self = framebuf_from_obj(parsed[GFXMP_BLEND_SELF].u_obj);
+    gfxmp_blend_t p;
+    gfxmp_blend_params(parsed[GFXMP_BLEND_SCALE].u_obj, parsed[GFXMP_BLEND_SCALE_Y].u_obj,
+        parsed[GFXMP_BLEND_ANGLE].u_obj, &p);
+    mp_buffer_info_t bufinfo, alphainfo;
+    mp_get_buffer_raise(parsed[GFXMP_BLEND_BUF].u_obj, &bufinfo, MP_BUFFER_READ);
+    bool have_alpha = parsed[GFXMP_BLEND_ALPHA].u_obj != mp_const_none;
+    if (have_alpha) {
+        mp_get_buffer_raise(parsed[GFXMP_BLEND_ALPHA].u_obj, &alphainfo, MP_BUFFER_READ);
+    }
+    gfx_area_t area;
+    int rc = gfx_fb_blit_blend(&self->fb, bufinfo.buf, bufinfo.len, have_alpha ? alphainfo.buf : NULL,
+        have_alpha ? alphainfo.len : 0, parsed[GFXMP_BLEND_X].u_int, parsed[GFXMP_BLEND_Y].u_int,
+        parsed[GFXMP_BLEND_W].u_int, parsed[GFXMP_BLEND_H].u_int, p.scale_x_q, p.scale_y_q, p.angle_u,
+        parsed[GFXMP_BLEND_OPACITY].u_int, &area);
+    gfxmp_blend_raise(rc, self->fb.format);
+    return framebuf_area(self, &area);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_blit_blend_obj, 7, framebuf_blit_blend);
+
 /* The pure-Python package does int(deg * (256 / 360)) and
  * int(rad * 40.74366543152521). Doing the same arithmetic through the
  * interpreter gives the same steps on every port, float or double, and keeps
@@ -875,6 +952,7 @@ static const mp_rom_map_elem_t framebuf_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&framebuf_blit_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&framebuf_blit_transparent_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_alpha), MP_ROM_PTR(&framebuf_blit_alpha_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_blend), MP_ROM_PTR(&framebuf_blit_blend_obj) },
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&framebuf_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&framebuf_text8_obj) },
     { MP_ROM_QSTR(MP_QSTR_text14), MP_ROM_PTR(&framebuf_text14_obj) },

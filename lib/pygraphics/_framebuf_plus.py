@@ -14,7 +14,7 @@ Format constants match MicroPython ``framebuf`` where applicable:
 
 import sys
 
-from . import _font, _shapes
+from . import _blend, _font, _shapes
 from ._area import Area
 from ._blit_hooks import canvas_bytes_per_pixel, clip_blit_bounds
 
@@ -57,6 +57,13 @@ _FrameBuffer = _framebuf.FrameBuffer
 
 # PyDevices extension — not in MicroPython framebuf
 RGB888 = 16
+
+# Bytes per pixel and (shift, top value) channels for blit_blend.
+_BLEND = {
+    RGB565: (2, ((11, 0x1F), (5, 0x3F), (0, 0x1F))),
+    RGB888: (3, ((16, 0xFF), (8, 0xFF), (0, 0xFF))),
+    GS8: (1, ((0, 0xFF),)),
+}
 
 
 def _format_name(fmt):
@@ -586,6 +593,60 @@ class FrameBuffer(_FrameBuffer):
                     out = (cc[0] * a + (d & 0xFF) * (255 - a) + 127) // 255
                 self.pixel(i, j, out)
         return Area(x, y, w, h) if self._areas else None
+
+    def blit_blend(self, buf, alpha, x, y, w, h, scale=1.0, scale_y=None, angle=0.0, opacity=255):
+        """
+        Blend a colour buffer over the framebuffer through its own alpha buffer,
+        scaled and rotated.
+
+        ``buf`` holds ``w * h`` pixels packed in this framebuffer's format and
+        ``alpha`` one byte per pixel, both row by row. The picture is scaled
+        about its centre, then turned counter-clockwise by ``angle``, and the
+        top-left corner of the box that holds the result lands on ``(x, y)``.
+        Each destination pixel takes the nearest source pixel. A pixel with
+        alpha ``a`` becomes ``(src * a + old * (255 - a) + 127) // 255`` per
+        channel, as in `blit_alpha`. ``opacity`` first scales every ``a`` to
+        ``(a * opacity + 127) // 255``. Parts outside the framebuffer are
+        clipped.
+
+        Args:
+            buf (bytes): Packed source pixels: ``bytes``, ``bytearray`` or ``memoryview``.
+            alpha (bytes): One alpha byte per source pixel, or ``None`` for opaque.
+            x (int): X-coordinate of the top-left corner of the result.
+            y (int): Y-coordinate of the top-left corner of the result.
+            w (int): Source width in pixels.
+            h (int): Source height in pixels.
+            scale (float): Horizontal scale, and vertical too unless ``scale_y``
+                is given. A negative scale flips; 0 draws nothing.
+            scale_y (float): Vertical scale, or ``None`` to use ``scale``.
+            angle (float): Counter-clockwise turn in degrees.
+            opacity (int): Overall opacity, 0 to 255.
+
+        Returns:
+            (Area): The part of the result inside the framebuffer, or an empty
+                `Area` when nothing is drawn.
+
+        Raises:
+            ValueError: If the format is not ``RGB565``, ``RGB888`` or ``GS8``,
+                if ``w`` or ``h`` is negative, if ``buf`` or ``alpha`` is
+                shorter than ``w * h`` pixels, if ``opacity`` is outside 0 to 255,
+                or if the size, scale or angle is out of range.
+        """
+        sx_q = _blend.scale_q(scale)
+        sy_q = sx_q if scale_y is None else _blend.scale_q(scale_y)
+        angle_u = _blend.angle_to_u(angle)
+        fmt = self._fb_format
+        if fmt not in _BLEND:
+            raise ValueError("blit_blend: unsupported format %s" % _format_name(fmt))
+        if opacity < 0 or opacity > 255:
+            raise ValueError("blit_blend: opacity must be 0 to 255")
+        p = _blend.plan(w, h, sx_q, sy_q, angle_u)
+        bpp, bits = _BLEND[fmt]
+        _blend.check_buffers(bpp, buf, alpha, w, h)
+        rect = (0, 0, 0, 0)
+        if p[0] and opacity:
+            rect = _blend.draw(self, bpp, bits, buf, alpha, x, y, w, h, p, opacity)
+        return Area(*rect) if self._areas else None
 
     def circle(self, x0, y0, r, c, f=False):
         """

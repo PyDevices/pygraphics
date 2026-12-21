@@ -35,6 +35,7 @@ _GRAPHICS_PY_FILES = (
     "__init__.py",
     "_area.py",
     "_clip.py",
+    "_blend.py",
     "_blit_hooks.py",
     "_framebuf_plus.py",
     "_shapes.py",
@@ -605,6 +606,35 @@ def _check_framebuffer_ops(rep: _Reporter, native, py) -> None:
                 _compare_buffers(
                     rep,
                     "FrameBuffer blit_rect {} {}".format(fmt_name, label),
+                    nbuf,
+                    pbuf,
+                    w * h * bpp,
+                )
+
+    if _skip_unless_framebuffer(rep, native, py, "blit_blend"):
+        # Plain, scaled, turned and clipped draws through alpha, in each format.
+        for fmt_name, bpp, bg in (("RGB565", 2, 0x1234), ("RGB888", 3, 0x336699), ("GS8", 1, 0x40)):
+            sw, sh = 9, 7
+            src = bytes((i * 53 + 7) & 0xFF for i in range(sw * sh * bpp))
+            al = bytes((i * 29 + 5) & 0xFF for i in range(sw * sh))
+            for label, bx, by, kw in (
+                ("plain", 3, 3, {}),
+                ("alpha-none", 3, 3, {"opacity": 180}),
+                ("quarter", 4, 5, {"angle": 90}),
+                ("scaled", 2, 2, {"scale": 1.5, "scale_y": 0.75}),
+                ("turned", 6, 4, {"angle": 37, "opacity": 200}),
+                ("clipped", -4, -3, {"angle": -30, "scale": 2}),
+                ("overhang", w - 5, h - 4, {"angle": 135}),
+            ):
+                fb_n, fb_p, nbuf, pbuf = _paired_format(native, py, w, h, fmt_name, bpp)
+                fb_n.fill(bg)
+                fb_p.fill(bg)
+                mask = None if label == "alpha-none" else al
+                fb_n.blit_blend(src, mask, bx, by, sw, sh, **kw)
+                fb_p.blit_blend(src, mask, bx, by, sw, sh, **kw)
+                _compare_buffers(
+                    rep,
+                    "FrameBuffer blit_blend {} {}".format(fmt_name, label),
                     nbuf,
                     pbuf,
                     w * h * bpp,

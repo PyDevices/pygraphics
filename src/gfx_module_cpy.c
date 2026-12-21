@@ -1213,6 +1213,101 @@ static PyObject *framebuffer_blit_alpha(GfxFrameBufferObject *self, PyObject *ar
     RETURN_AREA_FOR((PyObject *)self, area);
 }
 
+/* blit_blend: scale and angle come in as floats and leave as the integers the
+ * pure-Python package computes with the same arithmetic. */
+typedef struct {
+    int scale_x_q, scale_y_q, angle_u, opacity;
+} cpy_blend_args_t;
+
+static int cpy_blend_scale_q(double s, int *out) {
+    if (!(s >= -1024.0 && s <= 1024.0)) {
+        return GFX_BLEND_TOO_LARGE;
+    }
+    *out = (int)(s * 65536.0);
+    return GFX_BLEND_OK;
+}
+
+static int cpy_blend_params(double scale, PyObject *scale_y, double angle, int opacity, cpy_blend_args_t *out) {
+    double sy = scale;
+    if (scale_y != Py_None) {
+        sy = PyFloat_AsDouble(scale_y);
+        if (sy == -1.0 && PyErr_Occurred()) {
+            return -100;
+        }
+    }
+    if (cpy_blend_scale_q(scale, &out->scale_x_q) != GFX_BLEND_OK || cpy_blend_scale_q(sy, &out->scale_y_q) != GFX_BLEND_OK
+        || !(angle >= -1.0e6 && angle <= 1.0e6)) {
+        return GFX_BLEND_TOO_LARGE;
+    }
+    out->angle_u = (int)(angle * 65536.0 / 360.0);
+    out->opacity = opacity;
+    return GFX_BLEND_OK;
+}
+
+static PyObject *cpy_blend_error(int rc, int format) {
+    switch (rc) {
+        case GFX_BLEND_BAD_FORMAT:
+            return PyErr_Format(PyExc_ValueError, "blit_blend: unsupported format %s", gfx_format_name(format));
+        case GFX_BLEND_BAD_SIZE:
+            PyErr_SetString(PyExc_ValueError, "blit_blend: negative width or height");
+            break;
+        case GFX_BLEND_SHORT_BUFFER:
+            PyErr_SetString(PyExc_ValueError, "blit_blend: buffer shorter than w*h pixels");
+            break;
+        case GFX_BLEND_SHORT_ALPHA:
+            PyErr_SetString(PyExc_ValueError, "blit_blend: alpha shorter than w*h");
+            break;
+        case GFX_BLEND_BAD_OPACITY:
+            PyErr_SetString(PyExc_ValueError, "blit_blend: opacity must be 0 to 255");
+            break;
+        case GFX_BLEND_TOO_LARGE:
+            PyErr_SetString(PyExc_ValueError, "blit_blend: size, scale or angle out of range");
+            break;
+        default:
+            break;
+    }
+    return NULL;
+}
+
+static char *cpy_blend_kwlist[] = {"buf", "alpha", "x", "y", "w", "h", "scale", "scale_y", "angle", "opacity", NULL};
+
+static PyObject *framebuffer_blit_blend(GfxFrameBufferObject *self, PyObject *args, PyObject *kwds) {
+    PyObject *buf, *alpha, *scale_y = Py_None;
+    int x, y, w, h, opacity = 255;
+    double scale = 1.0, angle = 0.0;
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "OOiiii|dOdi", cpy_blend_kwlist, &buf, &alpha, &x, &y, &w, &h,
+            &scale, &scale_y, &angle, &opacity)) {
+        return NULL;
+    }
+    cpy_blend_args_t p;
+    int rc = cpy_blend_params(scale, scale_y, angle, opacity, &p);
+    if (rc == -100) {
+        return NULL;
+    }
+    Py_buffer view, aview;
+    if (rc == GFX_BLEND_OK) {
+        if (PyObject_GetBuffer(buf, &view, PyBUF_SIMPLE) < 0) {
+            return NULL;
+        }
+        if (alpha != Py_None && PyObject_GetBuffer(alpha, &aview, PyBUF_SIMPLE) < 0) {
+            PyBuffer_Release(&view);
+            return NULL;
+        }
+        gfx_area_t area;
+        rc = gfx_fb_blit_blend(&self->fb, (const uint8_t *)view.buf, (size_t)view.len,
+            alpha == Py_None ? NULL : (const uint8_t *)aview.buf, alpha == Py_None ? 0 : (size_t)aview.len,
+            x, y, w, h, p.scale_x_q, p.scale_y_q, p.angle_u, p.opacity, &area);
+        PyBuffer_Release(&view);
+        if (alpha != Py_None) {
+            PyBuffer_Release(&aview);
+        }
+        if (rc == GFX_BLEND_OK) {
+            RETURN_AREA_FOR((PyObject *)self, area);
+        }
+    }
+    return cpy_blend_error(rc, self->fb.format);
+}
+
 static PyObject *framebuffer_text_common(GfxFrameBufferObject *self, PyObject *args, PyObject *kwds, int fixed_height) {
     static char *kwlist_h[] = {"s", "x", "y", "c", "scale", "inverted", "font_data", "height", NULL};
     static char *kwlist[] = {"s", "x", "y", "c", "scale", "inverted", "font_data", NULL};
@@ -1613,6 +1708,7 @@ static PyMethodDef framebuffer_methods[] = {
     {"blit_rect", (PyCFunction)framebuffer_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", (PyCFunction)framebuffer_blit_transparent, METH_VARARGS, NULL},
     {"blit_alpha", (PyCFunction)framebuffer_blit_alpha, METH_VARARGS, NULL},
+    {"blit_blend", (PyCFunction)framebuffer_blit_blend, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text", (PyCFunction)framebuffer_text, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text8", (PyCFunction)framebuffer_text8, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text14", (PyCFunction)framebuffer_text14, METH_VARARGS | METH_KEYWORDS, NULL},
@@ -1981,6 +2077,26 @@ static PyObject *mod_blit(PyObject *self, PyObject *args, PyObject *kwds) {
     }
     if (PyErr_Occurred()) { return NULL; }
     RETURN_AREA_OR_NONE_FOR(target, area);
+}
+
+/* blit_blend(canvas, ...): hand the rest to the canvas's own method. */
+static PyObject *mod_blit_blend(PyObject *self, PyObject *args, PyObject *kwds) {
+    (void)self;
+    if (PyTuple_GET_SIZE(args) < 1) {
+        PyErr_SetString(PyExc_TypeError, "canvas required");
+        return NULL;
+    }
+    PyObject *method = PyObject_GetAttrString(PyTuple_GET_ITEM(args, 0), "blit_blend");
+    if (!method) {
+        PyErr_Clear();
+        PyErr_SetString(PyExc_TypeError, "canvas required");
+        return NULL;
+    }
+    PyObject *rest = PyTuple_GetSlice(args, 1, PyTuple_GET_SIZE(args));
+    PyObject *r = rest ? PyObject_Call(method, rest, kwds) : NULL;
+    Py_XDECREF(rest);
+    Py_DECREF(method);
+    return r;
 }
 
 static PyObject *mod_blit_rect(PyObject *self, PyObject *args) {
@@ -3065,6 +3181,106 @@ static PyObject *clipped_blit_alpha(GfxClippedCanvasObject *self, PyObject *args
     RETURN_AREA_FOR(self->canvas_obj, hit);
 }
 
+/* blit_blend: when the transformed picture reaches past the clip, sample just
+ * the part inside it into temporary buffers and let the canvas blend those. */
+static PyObject *clipped_blit_blend(GfxClippedCanvasObject *self, PyObject *args, PyObject *kwds) {
+    PyObject *buf, *alpha, *scale_y = Py_None;
+    int x, y, w, h, opacity = 255;
+    double scale = 1.0, angle = 0.0;
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "OOiiii|dOdi", cpy_blend_kwlist, &buf, &alpha, &x, &y, &w, &h,
+            &scale, &scale_y, &angle, &opacity)) {
+        return NULL;
+    }
+    cpy_blend_args_t p;
+    int rc = cpy_blend_params(scale, scale_y, angle, opacity, &p);
+    if (rc == -100) {
+        return NULL;
+    }
+    cpy_canvas_slot_t slot;
+    if (cpy_canvas_resolve(self->canvas_obj, &slot) < 0) {
+        return NULL;
+    }
+    int format = slot.canvas.format;
+    int bpp = gfx_format_bytes_per_pixel(format);
+    gfx_blend_plan_t plan;
+    if (rc == GFX_BLEND_OK) {
+        if (format != GFX_RGB565 && format != GFX_RGB888 && format != GFX_GS8) {
+            rc = GFX_BLEND_BAD_FORMAT;
+        } else if (opacity < 0 || opacity > 255) {
+            rc = GFX_BLEND_BAD_OPACITY;
+        } else {
+            rc = gfx_blend_plan(&plan, w, h, p.scale_x_q, p.scale_y_q, p.angle_u);
+        }
+    }
+    if (rc != GFX_BLEND_OK) {
+        return cpy_blend_error(rc, format);
+    }
+    Py_buffer view, aview;
+    if (PyObject_GetBuffer(buf, &view, PyBUF_SIMPLE) < 0) {
+        return NULL;
+    }
+    int have_alpha = alpha != Py_None;
+    if (have_alpha && PyObject_GetBuffer(alpha, &aview, PyBUF_SIMPLE) < 0) {
+        PyBuffer_Release(&view);
+        return NULL;
+    }
+    int drew = 0; /* 1 once the canvas has drawn, -1 on an error */
+    gfx_area_t hit = gfx_area_from_rect(0, 0, 0, 0);
+    if ((size_t)view.len < (size_t)w * (size_t)h * (size_t)bpp) {
+        cpy_blend_error(GFX_BLEND_SHORT_BUFFER, format);
+        drew = -1;
+    } else if (have_alpha && (size_t)aview.len < (size_t)w * (size_t)h) {
+        cpy_blend_error(GFX_BLEND_SHORT_ALPHA, format);
+        drew = -1;
+    } else if (plan.bw > 0 && opacity > 0 && clipped_intersect_py(&self->clip, x, y, plan.bw, plan.bh, &hit)) {
+        PyObject *r = NULL;
+        if (hit.x == x && hit.y == y && hit.w == plan.bw && hit.h == plan.bh) {
+            PyObject *method = PyObject_GetAttrString(self->canvas_obj, "blit_blend");
+            if (method) {
+                r = PyObject_Call(method, args, kwds);
+                Py_DECREF(method);
+            }
+        } else {
+            size_t n = (size_t)hit.w * (size_t)hit.h;
+            uint8_t *tb = (uint8_t *)PyMem_Malloc(n * (size_t)bpp);
+            uint8_t *ta = (uint8_t *)PyMem_Malloc(n);
+            if (!tb || !ta) {
+                PyErr_NoMemory();
+            } else {
+                gfx_blend_resample(&plan, (const uint8_t *)view.buf, bpp, have_alpha ? (const uint8_t *)aview.buf : NULL,
+                    hit.x - x, hit.y - y, hit.w, hit.h, tb, ta);
+                PyObject *tbuf = PyBytes_FromStringAndSize((const char *)tb, (Py_ssize_t)(n * (size_t)bpp));
+                PyObject *talpha = PyBytes_FromStringAndSize((const char *)ta, (Py_ssize_t)n);
+                if (tbuf && talpha) {
+                    r = PyObject_CallMethod(self->canvas_obj, "blit_blend", "OOiiiidOdi", tbuf, talpha, hit.x, hit.y,
+                        hit.w, hit.h, 1.0, Py_None, 0.0, opacity);
+                }
+                Py_XDECREF(tbuf);
+                Py_XDECREF(talpha);
+            }
+            PyMem_Free(tb);
+            PyMem_Free(ta);
+        }
+        if (r) {
+            Py_DECREF(r);
+            drew = 1;
+        } else {
+            drew = -1;
+        }
+    }
+    PyBuffer_Release(&view);
+    if (have_alpha) {
+        PyBuffer_Release(&aview);
+    }
+    if (drew < 0) {
+        return NULL;
+    }
+    if (drew == 0) {
+        Py_RETURN_NONE;
+    }
+    RETURN_AREA_FOR(self->canvas_obj, hit);
+}
+
 /* Scroll only the clip's contents, not the whole canvas. */
 static PyObject *clipped_scroll(GfxClippedCanvasObject *self, PyObject *args) {
     int xstep, ystep;
@@ -3092,6 +3308,7 @@ static PyMethodDef clipped_canvas_methods[] = {
     {"blit_rect", (PyCFunction)clipped_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", (PyCFunction)clipped_blit_transparent, METH_VARARGS, NULL},
     {"blit_alpha", (PyCFunction)clipped_blit_alpha, METH_VARARGS, NULL},
+    {"blit_blend", (PyCFunction)clipped_blit_blend, METH_VARARGS | METH_KEYWORDS, NULL},
     {"blit", (PyCFunction)clipped_blit, METH_VARARGS | METH_KEYWORDS, NULL},
     {"rect", (PyCFunction)clipped_rect, METH_VARARGS | METH_KEYWORDS, NULL},
     {"round_rect", (PyCFunction)clipped_round_rect, METH_VARARGS | METH_KEYWORDS, NULL},
@@ -3668,6 +3885,7 @@ static PyMethodDef module_methods[] = {
     {"blit", (PyCFunction)mod_blit, METH_VARARGS | METH_KEYWORDS, NULL},
     {"blit_rect", mod_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", mod_blit_transparent, METH_VARARGS, NULL},
+    {"blit_blend", (PyCFunction)mod_blit_blend, METH_VARARGS | METH_KEYWORDS, NULL},
     {"polygon", (PyCFunction)mod_polygon, METH_VARARGS | METH_KEYWORDS, NULL},
     {"load_image", mod_load_image, METH_VARARGS, NULL},
     {"save_image", mod_save_image, METH_VARARGS, NULL},

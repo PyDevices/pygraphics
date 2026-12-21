@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Clip-region wrapper for draw targets."""
 
+from . import _blend
 from ._area import Area, _result
 from ._blit_hooks import blit_rect_dispatch, canvas_bytes_per_pixel, crop_buffer
 
@@ -306,6 +307,46 @@ class ClippedCanvas:
         if dx or dy or hit.w != w or hit.h != h:
             buf = crop_buffer(buf, w, dx, dy, hit.w, hit.h, 1)
         self._canvas.blit_alpha(buf, hit.x, hit.y, hit.w, hit.h, color)
+        return _result(self, hit)
+
+    def blit_blend(self, buf, alpha, x, y, w, h, scale=1.0, scale_y=None, angle=0.0, opacity=255):
+        """Blend a scaled, rotated colour buffer through its alpha buffer, cropped to the clip.
+
+        Args:
+            buf: Packed source pixels in the canvas's format, ``w * h`` of them.
+            alpha: One alpha byte per source pixel, or ``None`` for opaque.
+            x: X of the top-left corner of the transformed result.
+            y: Y of the top-left corner of the transformed result.
+            w: Source width.
+            h: Source height.
+            scale: Horizontal scale, and vertical too unless ``scale_y`` is given.
+            scale_y: Vertical scale, or ``None`` to use ``scale``.
+            angle: Counter-clockwise turn in degrees.
+            opacity: Overall opacity, 0 to 255.
+
+        Returns:
+            Clipped destination ``Area``, or ``None`` if nothing is drawn.
+        """
+        sx_q = _blend.scale_q(scale)
+        sy_q = sx_q if scale_y is None else _blend.scale_q(scale_y)
+        angle_u = _blend.angle_to_u(angle)
+        bpp = canvas_bytes_per_pixel(self._canvas)
+        if bpp not in (1, 2, 3):
+            raise ValueError("blit_blend: unsupported format")
+        if opacity < 0 or opacity > 255:
+            raise ValueError("blit_blend: opacity must be 0 to 255")
+        p = _blend.plan(w, h, sx_q, sy_q, angle_u)
+        _blend.check_buffers(bpp, buf, alpha, w, h)
+        if not p[0] or not opacity:
+            return None
+        hit = intersect_rect(x, y, p[0], p[1], self._clip)
+        if hit is None:
+            return None
+        if hit.x == x and hit.y == y and hit.w == p[0] and hit.h == p[1]:
+            self._canvas.blit_blend(buf, alpha, x, y, w, h, scale, scale_y, angle, opacity)
+        else:
+            part, part_alpha = _blend.resample(p, w, h, buf, alpha, bpp, hit.x - x, hit.y - y, hit.w, hit.h)
+            self._canvas.blit_blend(part, part_alpha, hit.x, hit.y, hit.w, hit.h, 1.0, None, 0.0, opacity)
         return _result(self, hit)
 
     def text(self, s, x, y, c=1, scale=1, inverted=False, font_data=None, height=8):

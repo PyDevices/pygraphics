@@ -4,6 +4,7 @@
 [files]
 "https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/__init__.py" = "/lib/pygraphics/__init__.py"
 "https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/_area.py" = "/lib/pygraphics/_area.py"
+"https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/_blend.py" = "/lib/pygraphics/_blend.py"
 "https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/_blit_hooks.py" = "/lib/pygraphics/_blit_hooks.py"
 "https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/_bmp565.py" = "/lib/pygraphics/_bmp565.py"
 "https://raw.githubusercontent.com/PyDevices/pygraphics/main/lib/pygraphics/_clip.py" = "/lib/pygraphics/_clip.py"

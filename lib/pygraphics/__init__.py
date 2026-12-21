@@ -42,6 +42,7 @@ from ._framebuf_plus import (
 from ._shapes import (
     arc,
     blit,
+    blit_blend,
     blit_rect,
     blit_transparent,
     circle,
@@ -109,6 +110,7 @@ __all__ = [
     "FrameBuffer",
     "arc",
     "blit",
+    "blit_blend",
     "blit_rect",
     "blit_transparent",
     "bmp_to_framebuffer",

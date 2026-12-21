@@ -498,6 +498,44 @@ class FrameBuffer:
             (Area): The bounding box of the blitted area.
         """
 
+    def blit_blend(self, buf, alpha, x: int, y: int, w: int, h: int, scale: float = 1.0, scale_y: float | None = None, angle: float = 0.0, opacity: int = 255) -> Area:
+        """Blend a colour buffer through its own alpha buffer, scaled and rotated.
+
+        ``buf`` holds ``w * h`` pixels packed in this framebuffer's format
+        (``RGB565`` as two little-endian bytes, ``RGB888`` as red, green, blue,
+        ``GS8`` as one byte) and ``alpha`` one byte per pixel, both row by row.
+        The picture is scaled about its centre, then turned counter-clockwise by
+        ``angle`` degrees, and the top-left corner of the box that holds the
+        result lands on ``(x, y)``. A negative scale flips that way. Each
+        destination pixel takes the nearest source pixel. A pixel with alpha
+        ``a`` becomes ``(src * a + old * (255 - a) + 127) // 255`` per channel,
+        as in ``blit_alpha``. ``opacity`` first scales every ``a`` to
+        ``(a * opacity + 127) // 255``. Neither buffer is copied, and parts
+        outside the framebuffer are clipped.
+
+        Args:
+            buf (bytes): Packed source pixels: ``bytes``, ``bytearray`` or ``memoryview``.
+            alpha (bytes): One alpha byte per source pixel, or ``None`` for opaque.
+            x (int): X-coordinate of the top-left corner of the result.
+            y (int): Y-coordinate of the top-left corner of the result.
+            w (int): Source width in pixels.
+            h (int): Source height in pixels.
+            scale (float): Horizontal scale, and vertical too unless ``scale_y`` is given. 0 draws nothing.
+            scale_y (float): Vertical scale, or ``None`` to use ``scale``.
+            angle (float): Counter-clockwise turn in degrees.
+            opacity (int): Overall opacity, 0 to 255; 0 draws nothing.
+
+        Returns:
+            (Area): The part of the result inside the framebuffer, or ``Area(0, 0, 0, 0)``
+                when nothing is drawn.
+
+        Raises:
+            ValueError: If the format is not ``RGB565``, ``RGB888`` or ``GS8``, if ``w`` or ``h``
+                is negative, if ``buf`` or ``alpha`` is shorter than ``w * h`` pixels, if
+                ``opacity`` is outside 0 to 255, or if the size, scale or angle is out of range
+                (a scale beyond 1024, a size beyond 32767, an angle beyond a million degrees).
+        """
+
     def blit_alpha(self, buf, x: int, y: int, w: int, h: int, color: int) -> Area:
         """Tint ``color`` onto the framebuffer through an 8-bit alpha mask.
 
@@ -772,6 +810,32 @@ def blit_rect(canvas, buf, x: int, y: int, w: int, h: int) -> Area:
 
     Returns:
         (Area): The bounding box of the blitted area.
+    """
+
+def blit_blend(canvas, buf, alpha, x: int, y: int, w: int, h: int, scale: float = 1.0, scale_y: float | None = None, angle: float = 0.0, opacity: int = 255) -> Area:
+    """Blend a colour buffer through its own alpha buffer, scaled and rotated.
+
+    Calls ``canvas.blit_blend``, so it works on a ``FrameBuffer`` and a
+    ``ClippedCanvas``. The arguments are those of ``FrameBuffer.blit_blend``.
+
+    Args:
+        canvas (FrameBuffer): The surface to draw on.
+        buf (bytes): Packed source pixels in the canvas's format.
+        alpha (bytes): One alpha byte per source pixel, or ``None`` for opaque.
+        x (int): X-coordinate of the top-left corner of the result.
+        y (int): Y-coordinate of the top-left corner of the result.
+        w (int): Source width in pixels.
+        h (int): Source height in pixels.
+        scale (float): Horizontal scale, and vertical too unless ``scale_y`` is given.
+        scale_y (float): Vertical scale, or ``None`` to use ``scale``.
+        angle (float): Counter-clockwise turn in degrees.
+        opacity (int): Overall opacity, 0 to 255.
+
+    Returns:
+        (Area): The part of the result drawn, as the canvas reports it.
+
+    Raises:
+        TypeError: If ``canvas`` has no ``blit_blend``.
     """
 
 def blit_transparent(canvas, buf, x: int, y: int, w: int, h: int, key: int) -> Area:
@@ -1486,6 +1550,12 @@ class ClippedCanvas:
 
     def blit_alpha(self, buf, x: int, y: int, w: int, h: int, color: int) -> Area:
         """Blend ``color`` through an alpha mask, cropped to the clip."""
+
+    def blit_blend(self, buf, alpha, x: int, y: int, w: int, h: int, scale: float = 1.0, scale_y: float | None = None, angle: float = 0.0, opacity: int = 255) -> Area | None:
+        """Blend a scaled, rotated colour buffer through its alpha buffer, cropped to the clip.
+
+        Returns the clipped destination ``Area``, or ``None`` if nothing is drawn.
+        """
 
     def text(self, s: str, x: int, y: int, c: int = 1, scale: int = 1, inverted: bool = False, font_data=None, height=8) -> Area:
         """Draw romfont text clipped to this region.

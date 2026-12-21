@@ -7,6 +7,7 @@
 
 #include "py/obj.h"
 #include "gfx_bmp565.h"
+#include "gfx_framebuffer.h"
 #include "gfx_files.h"
 
 /* MicroPython VFS file I/O backend. When enabled, image/font loaders read and
@@ -50,6 +51,35 @@ mp_obj_t gfxmp_save_framebuffer(const gfx_fb_t *fb, mp_obj_t target);
  * same pixels on every port. */
 int gfxmp_deg_to_u(mp_obj_t deg);
 int gfxmp_rad_to_u(mp_obj_t rad);
+
+/* blit_blend: one argument table for the FrameBuffer method, the clipped one
+ * and the module function (the first slot is the object or canvas), and the
+ * conversion of its floats to the integers gfx_fb_blit_blend takes. The
+ * pure-Python package does int(scale * 65536) and int(angle * (65536 / 360));
+ * doing the same through the interpreter keeps floating point out of the C. */
+#define GFXMP_BLEND_ARGS \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} }, \
+    { MP_QSTR_, MP_ARG_REQUIRED | MP_ARG_INT, {.u_int = 0} }, \
+    { MP_QSTR_scale, MP_ARG_OBJ, {.u_obj = MP_OBJ_NEW_SMALL_INT(1)} }, \
+    { MP_QSTR_scale_y, MP_ARG_OBJ, {.u_obj = mp_const_none} }, \
+    { MP_QSTR_angle, MP_ARG_OBJ, {.u_obj = MP_OBJ_NEW_SMALL_INT(0)} }, \
+    { MP_QSTR_opacity, MP_ARG_INT, {.u_int = 255} }
+enum { GFXMP_BLEND_SELF, GFXMP_BLEND_BUF, GFXMP_BLEND_ALPHA, GFXMP_BLEND_X, GFXMP_BLEND_Y, GFXMP_BLEND_W,
+    GFXMP_BLEND_H, GFXMP_BLEND_SCALE, GFXMP_BLEND_SCALE_Y, GFXMP_BLEND_ANGLE, GFXMP_BLEND_OPACITY };
+
+typedef struct {
+    int scale_x_q, scale_y_q, angle_u;
+} gfxmp_blend_t;
+
+/* Raises ValueError for a scale or angle out of range. */
+void gfxmp_blend_params(mp_obj_t scale, mp_obj_t scale_y, mp_obj_t angle, gfxmp_blend_t *out);
+/* Raises the ValueError for a GFX_BLEND_* result other than OK. */
+void gfxmp_blend_raise(int rc, int format);
 
 typedef struct _mp_obj_framebuf_t {
     mp_obj_base_t base;

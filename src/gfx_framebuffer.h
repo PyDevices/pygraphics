@@ -43,6 +43,45 @@ void gfx_fb_scroll(gfx_fb_t *fb, int xstep, int ystep);
  * format. Returns one of GFX_ALPHA_*. */
 int gfx_fb_blit_alpha(const gfx_fb_t *fb, const uint8_t *alpha, size_t alpha_len, int x, int y, int w, int h, int color);
 
+/* Results of gfx_fb_blit_blend and gfx_blend_plan. */
+#define GFX_BLEND_OK 0
+#define GFX_BLEND_BAD_FORMAT (-1)
+#define GFX_BLEND_BAD_SIZE (-2)
+#define GFX_BLEND_SHORT_BUFFER (-3)
+#define GFX_BLEND_SHORT_ALPHA (-4)
+#define GFX_BLEND_BAD_OPACITY (-5)
+#define GFX_BLEND_TOO_LARGE (-6)
+
+/* Where a w x h source lands once it is scaled and rotated. Every number is
+ * an integer, so the native .mpy needs no floating point and C and Python
+ * agree to the pixel. ``bw`` x ``bh`` is the bounding box of the result (0 x 0
+ * when nothing is drawn). ``a``..``d`` map a destination offset from the box
+ * centre, in half pixels, to a source offset from the source centre in
+ * 2 x 16.16 units: u = a*dx + b*dy, v = c*dx + d*dy. */
+typedef struct {
+    int w, h;
+    int bw, bh;
+    int fast; /* unscaled and unrotated: copy rows */
+    int64_t a, b, c, d;
+} gfx_blend_plan_t;
+
+/* ``scale_x_q`` and ``scale_y_q`` are signed 16.16 scales, ``angle_u`` is the
+ * counter-clockwise angle in 1/65536 of a turn. */
+int gfx_blend_plan(gfx_blend_plan_t *plan, int w, int h, int scale_x_q, int scale_y_q, int angle_u);
+
+/* Blend a packed colour buffer of w*h pixels in the framebuffer's format
+ * through an optional w*h byte alpha buffer (NULL is opaque), scaled and
+ * rotated about its centre. The result's bounding box has its top-left at
+ * (x, y). ``opacity`` is 0..255. ``area`` gets the clipped box written. */
+int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
+    int x, int y, int w, int h, int scale_x_q, int scale_y_q, int angle_u, int opacity, gfx_area_t *area);
+
+/* Sample the w x h source into the rw x rh part of the plan's box that starts
+ * at (rx, ry): ``out_buf`` gets rw*rh*bpp colour bytes and ``out_alpha`` rw*rh
+ * alpha bytes, 0 where the source doesn't reach. */
+void gfx_blend_resample(const gfx_blend_plan_t *plan, const uint8_t *buf, int bpp, const uint8_t *alpha,
+    int rx, int ry, int rw, int rh, uint8_t *out_buf, uint8_t *out_alpha);
+
 /* Fast path when ``canvas`` was built by ``gfx_fb_canvas_init``. Returns 1 on success. */
 int gfx_canvas_try_fb_blit_rect(const gfx_canvas_t *canvas, const void *buf, int x, int y, int w, int h, int bpp);
 int gfx_canvas_try_fb_blit_fb(const gfx_canvas_t *canvas, const gfx_fb_t *source, int x, int y, int sx, int sy, int w, int h);

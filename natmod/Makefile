@@ -23,6 +23,9 @@ CFLAGS += -Wno-unused-function -Wno-sign-compare -Wno-unused-const-variable -Wno
 
 include $(NATMOD_DIR)/natmod.mk
 
+# The blit_blend argument table lives in a header; the qstr scan must read it.
+$(CONFIG_H): ../src/gfx_bindings_mp.h
+
 # What to install: the native module as pygraphics/__init__.mpy, beside the
 # font files it imports the first time it draws text in each size.
 .PHONY: package

@@ -189,6 +189,25 @@ def blit_rect(canvas, buf, x, y, w, h):
     return _result(canvas, blit_rect_dispatch(canvas, buf, x, y, w, h))
 
 
+def blit_blend(canvas, buf, alpha, x, y, w, h, scale=1.0, scale_y=None, angle=0.0, opacity=255):
+    """
+    Blend a scaled, rotated colour buffer through its own alpha buffer.
+
+    Calls ``canvas.blit_blend``, so it works on a `FrameBuffer` and a
+    `ClippedCanvas`. The arguments are those of `FrameBuffer.blit_blend`.
+
+    Returns:
+        (Area): The part of the result drawn, as the canvas reports it.
+
+    Raises:
+        TypeError: If ``canvas`` has no ``blit_blend``.
+    """
+    method = getattr(canvas, "blit_blend", None)
+    if method is None:
+        raise TypeError("canvas required")
+    return method(buf, alpha, x, y, w, h, scale, scale_y, angle, opacity)
+
+
 def blit_transparent(canvas, buf, x, y, w, h, key):
     """
     Blit a buffer with transparency.
