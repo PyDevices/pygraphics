@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "gfx_framebuffer.h"
+#include "gfx_trig.h"
 
 typedef void (*setpixel_t)(const gfx_fb_t *, unsigned int, unsigned int, uint32_t);
 typedef uint32_t (*getpixel_t)(const gfx_fb_t *, unsigned int, unsigned int);
@@ -481,6 +482,190 @@ int gfx_fb_blit_alpha(const gfx_fb_t *fb, const uint8_t *alpha, size_t alpha_len
         }
     }
     return GFX_ALPHA_OK;
+}
+
+/* 16.16 sine and cosine of an angle in 1/65536 of a turn: the 256-step table
+ * with a straight line between neighbours, and exact values at the quarter
+ * turns. lib/pygraphics/_blend.py does the same sums. */
+static void blend_sin_cos(int u, int *s, int *c) {
+    u &= 0xFFFF;
+    if ((u & 0x3FFF) == 0) {
+        static const int sq[4] = {0, 65536, 0, -65536};
+        int q = u >> 14;
+        *s = sq[q];
+        *c = sq[(q + 1) & 3];
+        return;
+    }
+    int i = u >> 8;
+    int f = u & 255;
+    int s0 = gfx_sin_q15[i], s1 = gfx_sin_q15[(i + 1) & 255];
+    int c0 = gfx_sin_q15[(i + 64) & 255], c1 = gfx_sin_q15[(i + 65) & 255];
+    *s = (s0 + (((s1 - s0) * f) >> 8)) * 2;
+    *c = (c0 + (((c1 - c0) * f) >> 8)) * 2;
+}
+
+/* n / d rounded toward zero, which is what Python's version spells out. */
+static int64_t blend_div(int64_t n, int64_t d) {
+    int neg = (n < 0) != (d < 0);
+    uint64_t q = (uint64_t)(n < 0 ? -n : n) / (uint64_t)(d < 0 ? -d : d);
+    return neg ? -(int64_t)q : (int64_t)q;
+}
+
+int gfx_blend_plan(gfx_blend_plan_t *p, int w, int h, int scale_x_q, int scale_y_q, int angle_u) {
+    memset(p, 0, sizeof(*p));
+    p->w = w;
+    p->h = h;
+    if (w < 0 || h < 0) {
+        return GFX_BLEND_BAD_SIZE;
+    }
+    if (w > 32767 || h > 32767) {
+        return GFX_BLEND_TOO_LARGE;
+    }
+    int64_t sxa = scale_x_q < 0 ? -(int64_t)scale_x_q : scale_x_q;
+    int64_t sya = scale_y_q < 0 ? -(int64_t)scale_y_q : scale_y_q;
+    if (sxa > (1 << 26) || sya > (1 << 26)) {
+        return GFX_BLEND_TOO_LARGE;
+    }
+    if (w == 0 || h == 0 || sxa == 0 || sya == 0) {
+        return GFX_BLEND_OK;
+    }
+    int s, c;
+    blend_sin_cos(angle_u, &s, &c);
+    int64_t cabs = c < 0 ? -c : c;
+    int64_t sabs = s < 0 ? -s : s;
+    int64_t wq = (int64_t)w * sxa;
+    int64_t hq = (int64_t)h * sya;
+    int64_t bwq = (wq * cabs + hq * sabs) >> 16;
+    int64_t bhq = (wq * sabs + hq * cabs) >> 16;
+    p->bw = (int)((bwq + 65535) >> 16);
+    p->bh = (int)((bhq + 65535) >> 16);
+    p->fast = scale_x_q == 65536 && scale_y_q == 65536 && (angle_u & 0xFFFF) == 0;
+    p->a = blend_div((int64_t)c * 65536, scale_x_q);
+    p->b = blend_div(-(int64_t)s * 65536, scale_x_q);
+    p->c = blend_div((int64_t)s * 65536, scale_y_q);
+    p->d = blend_div((int64_t)c * 65536, scale_y_q);
+    return GFX_BLEND_OK;
+}
+
+static inline uint32_t blend_read(const uint8_t *p, int format) {
+    if (format == GFX_RGB565) {
+        return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+    }
+    if (format == GFX_RGB888) {
+        return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+    }
+    return p[0];
+}
+
+static inline uint32_t blend_mix(int format, uint32_t s, uint32_t d, int a) {
+    if (format == GFX_RGB565) {
+        int r = ALPHA_MIX((int)((s >> 11) & 0x1F), (int)((d >> 11) & 0x1F), a);
+        int g = ALPHA_MIX((int)((s >> 5) & 0x3F), (int)((d >> 5) & 0x3F), a);
+        int b = ALPHA_MIX((int)(s & 0x1F), (int)(d & 0x1F), a);
+        return (uint32_t)((r << 11) | (g << 5) | b);
+    }
+    if (format == GFX_RGB888) {
+        int r = ALPHA_MIX((int)((s >> 16) & 0xFF), (int)((d >> 16) & 0xFF), a);
+        int g = ALPHA_MIX((int)((s >> 8) & 0xFF), (int)((d >> 8) & 0xFF), a);
+        int b = ALPHA_MIX((int)(s & 0xFF), (int)(d & 0xFF), a);
+        return (uint32_t)((r << 16) | (g << 8) | b);
+    }
+    return (uint32_t)ALPHA_MIX((int)(s & 0xFF), (int)(d & 0xFF), a);
+}
+
+static inline int blend_alpha(int a, int opacity) {
+    return opacity == 255 ? a : (a * opacity + 127) / 255;
+}
+
+int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
+    int x, int y, int w, int h, int scale_x_q, int scale_y_q, int angle_u, int opacity, gfx_area_t *area) {
+    int format = fb->format;
+    gfx_area_init(area, 0, 0, 0, 0);
+    if (format != GFX_RGB565 && format != GFX_RGB888 && format != GFX_GS8) {
+        return GFX_BLEND_BAD_FORMAT;
+    }
+    if (opacity < 0 || opacity > 255) {
+        return GFX_BLEND_BAD_OPACITY;
+    }
+    gfx_blend_plan_t plan;
+    int rc = gfx_blend_plan(&plan, w, h, scale_x_q, scale_y_q, angle_u);
+    if (rc != GFX_BLEND_OK) {
+        return rc;
+    }
+    size_t bpp = (size_t)gfx_format_bytes_per_pixel(format);
+    if (buf_len < (size_t)w * (size_t)h * bpp) {
+        return GFX_BLEND_SHORT_BUFFER;
+    }
+    if (alpha != NULL && alpha_len < (size_t)w * (size_t)h) {
+        return GFX_BLEND_SHORT_ALPHA;
+    }
+    if (plan.bw == 0 || opacity == 0) {
+        return GFX_BLEND_OK;
+    }
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = (x + plan.bw < fb->width) ? x + plan.bw : fb->width;
+    int y1 = (y + plan.bh < fb->height) ? y + plan.bh : fb->height;
+    if (x0 >= x1 || y0 >= y1) {
+        return GFX_BLEND_OK;
+    }
+    gfx_area_init(area, x0, y0, x1 - x0, y1 - y0);
+    for (int j = y0; j < y1; j++) {
+        int64_t u2 = 0, v2 = 0;
+        if (!plan.fast) {
+            int64_t dxh = 2 * (int64_t)(x0 - x) + 1 - plan.bw;
+            int64_t dyh = 2 * (int64_t)(j - y) + 1 - plan.bh;
+            u2 = plan.a * dxh + plan.b * dyh + ((int64_t)w << 16);
+            v2 = plan.c * dxh + plan.d * dyh + ((int64_t)h << 16);
+        }
+        for (int i = x0; i < x1; i++) {
+            int sx = i - x, sy = j - y;
+            if (!plan.fast) {
+                int64_t su = u2 >> 17, sv = v2 >> 17;
+                u2 += 2 * plan.a;
+                v2 += 2 * plan.c;
+                if (su < 0 || su >= w || sv < 0 || sv >= h) {
+                    continue;
+                }
+                sx = (int)su;
+                sy = (int)sv;
+            }
+            size_t k = (size_t)sy * (size_t)w + (size_t)sx;
+            int a = alpha ? blend_alpha(alpha[k], opacity) : blend_alpha(255, opacity);
+            if (a == 0) {
+                continue;
+            }
+            uint32_t s = blend_read(buf + k * bpp, format);
+            uint32_t out = a == 255 ? s : blend_mix(format, s, gfx_fb_getpixel(fb, (unsigned)i, (unsigned)j), a);
+            gfx_fb_setpixel(fb, (unsigned)i, (unsigned)j, out);
+        }
+    }
+    return GFX_BLEND_OK;
+}
+
+void gfx_blend_resample(const gfx_blend_plan_t *plan, const uint8_t *buf, int bpp, const uint8_t *alpha,
+    int rx, int ry, int rw, int rh, uint8_t *out_buf, uint8_t *out_alpha) {
+    int w = plan->w, h = plan->h;
+    for (int j = 0; j < rh; j++) {
+        int64_t dxh = 2 * (int64_t)rx + 1 - plan->bw;
+        int64_t dyh = 2 * (int64_t)(ry + j) + 1 - plan->bh;
+        int64_t u2 = plan->a * dxh + plan->b * dyh + ((int64_t)w << 16);
+        int64_t v2 = plan->c * dxh + plan->d * dyh + ((int64_t)h << 16);
+        for (int i = 0; i < rw; i++) {
+            size_t o = (size_t)j * (size_t)rw + (size_t)i;
+            int64_t su = u2 >> 17, sv = v2 >> 17;
+            u2 += 2 * plan->a;
+            v2 += 2 * plan->c;
+            if (su < 0 || su >= w || sv < 0 || sv >= h) {
+                out_alpha[o] = 0;
+                memset(out_buf + o * (size_t)bpp, 0, (size_t)bpp);
+                continue;
+            }
+            size_t k = (size_t)sv * (size_t)w + (size_t)su;
+            out_alpha[o] = alpha ? alpha[k] : 255;
+            memcpy(out_buf + o * (size_t)bpp, buf + k * (size_t)bpp, (size_t)bpp);
+        }
+    }
 }
 
 void gfx_fb_scroll(gfx_fb_t *fb, int xstep, int ystep) {

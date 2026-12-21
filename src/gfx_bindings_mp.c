@@ -870,7 +870,7 @@ static void clipped_canvas_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         if (attr == MP_QSTR_width || attr == MP_QSTR_height) {
             dest[0] = mp_load_attr(self->canvas_obj, attr);
             return;
-        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16 || attr == MP_QSTR_blit_alpha || attr == MP_QSTR_scroll || attr == MP_QSTR_blit || attr == MP_QSTR_rect || attr == MP_QSTR_round_rect || attr == MP_QSTR_circle || attr == MP_QSTR_ellipse || attr == MP_QSTR_line || attr == MP_QSTR_arc || attr == MP_QSTR_triangle || attr == MP_QSTR_gradient_rect || attr == MP_QSTR_poly || attr == MP_QSTR_polygon) {
+        } else if (attr == MP_QSTR_pixel || attr == MP_QSTR_fill || attr == MP_QSTR_fill_rect || attr == MP_QSTR_hline || attr == MP_QSTR_vline || attr == MP_QSTR_blit_rect || attr == MP_QSTR_blit_transparent || attr == MP_QSTR_text || attr == MP_QSTR_text8 || attr == MP_QSTR_text14 || attr == MP_QSTR_text16 || attr == MP_QSTR_blit_alpha || attr == MP_QSTR_blit_blend || attr == MP_QSTR_scroll || attr == MP_QSTR_blit || attr == MP_QSTR_rect || attr == MP_QSTR_round_rect || attr == MP_QSTR_circle || attr == MP_QSTR_ellipse || attr == MP_QSTR_line || attr == MP_QSTR_arc || attr == MP_QSTR_triangle || attr == MP_QSTR_gradient_rect || attr == MP_QSTR_poly || attr == MP_QSTR_polygon) {
             /* Defer to locals_dict (attr runs first). */
             dest[1] = MP_OBJ_SENTINEL;
             return;
@@ -1932,6 +1932,111 @@ static mp_obj_t clipped_blit_alpha(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(clipped_blit_alpha_obj, 7, 7, clipped_blit_alpha);
 
+/* blit_blend: when the transformed picture reaches past the clip, sample just
+ * the part inside it into temporary buffers and let the canvas blend those. */
+static mp_obj_t clipped_blit_blend(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = { GFXMP_BLEND_ARGS };
+    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
+    mp_obj_clipped_canvas_t *self = MP_OBJ_TO_PTR(parsed[GFXMP_BLEND_SELF].u_obj);
+    gfxmp_blend_t p;
+    gfxmp_blend_params(parsed[GFXMP_BLEND_SCALE].u_obj, parsed[GFXMP_BLEND_SCALE_Y].u_obj,
+        parsed[GFXMP_BLEND_ANGLE].u_obj, &p);
+    mp_canvas_slot_t slot;
+    if (!mp_canvas_resolve(self->canvas_obj, &slot)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("canvas required"));
+    }
+    int format = slot.canvas.format;
+    int bpp = gfx_format_bytes_per_pixel(format);
+    int x = parsed[GFXMP_BLEND_X].u_int, y = parsed[GFXMP_BLEND_Y].u_int;
+    int w = parsed[GFXMP_BLEND_W].u_int, h = parsed[GFXMP_BLEND_H].u_int;
+    int opacity = parsed[GFXMP_BLEND_OPACITY].u_int;
+    if (format != GFX_RGB565 && format != GFX_RGB888 && format != GFX_GS8) {
+        gfxmp_blend_raise(GFX_BLEND_BAD_FORMAT, format);
+    }
+    if (opacity < 0 || opacity > 255) {
+        gfxmp_blend_raise(GFX_BLEND_BAD_OPACITY, format);
+    }
+    gfx_blend_plan_t plan;
+    gfxmp_blend_raise(gfx_blend_plan(&plan, w, h, p.scale_x_q, p.scale_y_q, p.angle_u), format);
+    mp_buffer_info_t bufinfo, alphainfo;
+    mp_get_buffer_raise(parsed[GFXMP_BLEND_BUF].u_obj, &bufinfo, MP_BUFFER_READ);
+    bool have_alpha = parsed[GFXMP_BLEND_ALPHA].u_obj != mp_const_none;
+    if (have_alpha) {
+        mp_get_buffer_raise(parsed[GFXMP_BLEND_ALPHA].u_obj, &alphainfo, MP_BUFFER_READ);
+    }
+    if (bufinfo.len < (size_t)w * (size_t)h * (size_t)bpp) {
+        gfxmp_blend_raise(GFX_BLEND_SHORT_BUFFER, format);
+    }
+    if (have_alpha && alphainfo.len < (size_t)w * (size_t)h) {
+        gfxmp_blend_raise(GFX_BLEND_SHORT_ALPHA, format);
+    }
+    gfx_area_t hit;
+    if (plan.bw == 0 || opacity == 0 || !clipped_intersect(&self->clip, x, y, plan.bw, plan.bh, &hit)) {
+        return mp_const_none;
+    }
+    mp_obj_t method[12];
+    mp_load_method(self->canvas_obj, MP_QSTR_blit_blend, method);
+    if (hit.x == x && hit.y == y && hit.w == plan.bw && hit.h == plan.bh) {
+        method[2] = parsed[GFXMP_BLEND_BUF].u_obj;
+        method[3] = parsed[GFXMP_BLEND_ALPHA].u_obj;
+        method[4] = mp_obj_new_int(x);
+        method[5] = mp_obj_new_int(y);
+        method[6] = mp_obj_new_int(w);
+        method[7] = mp_obj_new_int(h);
+        method[8] = parsed[GFXMP_BLEND_SCALE].u_obj;
+        method[9] = parsed[GFXMP_BLEND_SCALE_Y].u_obj;
+        method[10] = parsed[GFXMP_BLEND_ANGLE].u_obj;
+        method[11] = mp_obj_new_int(opacity);
+        mp_call_method_n_kw(10, 0, method);
+    } else {
+        size_t n = (size_t)hit.w * (size_t)hit.h;
+        uint8_t *part = m_new(uint8_t, n * (size_t)bpp);
+        uint8_t *part_alpha = m_new(uint8_t, n);
+        gfx_blend_resample(&plan, bufinfo.buf, bpp, have_alpha ? alphainfo.buf : NULL, hit.x - x, hit.y - y,
+            hit.w, hit.h, part, part_alpha);
+        method[2] = mp_obj_new_memoryview('B', n * (size_t)bpp, part);
+        method[3] = mp_obj_new_memoryview('B', n, part_alpha);
+        method[4] = mp_obj_new_int(hit.x);
+        method[5] = mp_obj_new_int(hit.y);
+        method[6] = mp_obj_new_int(hit.w);
+        method[7] = mp_obj_new_int(hit.h);
+        method[8] = MP_OBJ_NEW_SMALL_INT(1);
+        method[9] = mp_const_none;
+        method[10] = MP_OBJ_NEW_SMALL_INT(0);
+        method[11] = mp_obj_new_int(opacity);
+        mp_call_method_n_kw(10, 0, method);
+        m_del(uint8_t, part, n * (size_t)bpp);
+        m_del(uint8_t, part_alpha, n);
+    }
+    return gfx_area_mp_result(self->canvas_obj, &hit);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(clipped_blit_blend_obj, 7, clipped_blit_blend);
+
+/* blit_blend(canvas, ...): hand the rest to the canvas's own method. */
+static mp_obj_t mod_blit_blend(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
+    GFX_ARG_TABLE mp_arg_t allowed_args[] = { GFXMP_BLEND_ARGS };
+    mp_arg_val_t parsed[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed);
+    mp_obj_t method[12];
+    mp_load_method_maybe(parsed[GFXMP_BLEND_SELF].u_obj, MP_QSTR_blit_blend, method);
+    if (method[0] == MP_OBJ_NULL) {
+        mp_raise_TypeError(MP_ERROR_TEXT("canvas required"));
+    }
+    method[2] = parsed[GFXMP_BLEND_BUF].u_obj;
+    method[3] = parsed[GFXMP_BLEND_ALPHA].u_obj;
+    method[4] = mp_obj_new_int(parsed[GFXMP_BLEND_X].u_int);
+    method[5] = mp_obj_new_int(parsed[GFXMP_BLEND_Y].u_int);
+    method[6] = mp_obj_new_int(parsed[GFXMP_BLEND_W].u_int);
+    method[7] = mp_obj_new_int(parsed[GFXMP_BLEND_H].u_int);
+    method[8] = parsed[GFXMP_BLEND_SCALE].u_obj;
+    method[9] = parsed[GFXMP_BLEND_SCALE_Y].u_obj;
+    method[10] = parsed[GFXMP_BLEND_ANGLE].u_obj;
+    method[11] = mp_obj_new_int(parsed[GFXMP_BLEND_OPACITY].u_int);
+    return mp_call_method_n_kw(10, 0, method);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(mod_blit_blend_obj, 7, mod_blit_blend);
+
 static mp_obj_t clipped_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
     GFX_ARG_TABLE mp_arg_t allowed_args[] = {
@@ -1993,6 +2098,7 @@ static const mp_rom_map_elem_t clipped_canvas_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_text14), MP_ROM_PTR(&clipped_text14_obj) },
     { MP_ROM_QSTR(MP_QSTR_text16), MP_ROM_PTR(&clipped_text16_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_alpha), MP_ROM_PTR(&clipped_blit_alpha_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_blend), MP_ROM_PTR(&clipped_blit_blend_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit), MP_ROM_PTR(&clipped_blit_obj) },
     { MP_ROM_QSTR(MP_QSTR_scroll), MP_ROM_PTR(&clipped_scroll_obj) },
     { MP_ROM_QSTR(MP_QSTR_rect), MP_ROM_PTR(&mod_rect_obj) },
@@ -2115,6 +2221,7 @@ static const mp_rom_map_elem_t graphics_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit), MP_ROM_PTR(&mod_blit_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&mod_blit_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&mod_blit_transparent_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_blend), MP_ROM_PTR(&mod_blit_blend_obj) },
     { MP_ROM_QSTR(MP_QSTR_polygon), MP_ROM_PTR(&mod_polygon_obj) },
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&mod_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&mod_text8_obj) },

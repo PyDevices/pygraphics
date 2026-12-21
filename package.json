@@ -11,6 +11,10 @@
       "lib/pygraphics/_area.py"
     ],
     [
+      "pygraphics/_blend.py",
+      "lib/pygraphics/_blend.py"
+    ],
+    [
       "pygraphics/_blit_hooks.py",
       "lib/pygraphics/_blit_hooks.py"
     ],

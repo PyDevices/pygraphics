@@ -117,6 +117,50 @@ frozen. `blit_alpha` never copies the mask, so a frozen icon costs no RAM at
 all. [blit_alpha_icons.py](https://github.com/PyDevices/pygraphics/blob/main/examples/blit_alpha_icons.py)
 draws shapes from masks it builds in code.
 
+## Draw a sprite through its own transparency
+
+A sprite with soft edges is two buffers of the same size: the colours, packed
+in the framebuffer's format, and one alpha byte per pixel. `fb.blit_alpha`
+tints a mask with a single colour. `fb.blit_blend(buf, alpha, x, y, w, h)`
+lays each pixel down in its own colour, so the sprite keeps its edges over any
+background, and it can scale and turn the sprite as it goes:
+
+```python
+from pygraphics import FrameBuffer, RGB565
+
+# A 4 x 2 sprite: two red pixels with soft edges, then two green ones.
+colours = bytes([0x00, 0xF8, 0x00, 0xF8, 0xE0, 0x07, 0xE0, 0x07] * 2)
+alpha = bytes([0x80, 0xFF, 0xFF, 0x80, 0x80, 0xFF, 0xFF, 0x80])
+
+fb = FrameBuffer(bytearray(24 * 16 * 2), 24, 16, RGB565)
+fb.fill(0x0000)
+fb.blit_blend(colours, alpha, 1, 1, 4, 2)                         # as drawn
+fb.blit_blend(colours, alpha, 6, 1, 4, 2, scale=2.0)              # twice the size
+fb.blit_blend(colours, alpha, 14, 1, 4, 2, scale=2.0, angle=30)   # turned 30 degrees
+print(fb.pixel(2, 1))                                             # 63488
+```
+
+`alpha=None` draws the sprite opaque. `scale` is the horizontal scale and, with
+no `scale_y`, the vertical one too; a negative value flips that way, and 0
+draws nothing. `angle` turns the sprite counter-clockwise in degrees about its
+centre, the way `pygame.transform.rotate` does. The `(x, y)` you give is the
+top-left corner of the box that holds the scaled and turned sprite, so the
+sprite stays put in the middle of that box as the angle changes. Every
+destination pixel takes the nearest source pixel, with no smoothing between
+them. `opacity`, from 0 to 255, fades the whole sprite: each alpha `a` becomes
+`(a * opacity + 127) // 255` before the blend, which is the one `blit_alpha`
+uses.
+
+The call returns the part of the box that landed inside the framebuffer as an
+`Area`, or `Area(0, 0, 0, 0)` when nothing was drawn. On a `ClippedCanvas` it
+returns `None` for nothing drawn, as the canvas's other calls do. It works on
+`RGB565`, `RGB888` and `GS8`, reads both buffers where they live, and
+raises a `ValueError` for any other format, a buffer shorter than `w * h`
+pixels, an `opacity` outside 0 to 255, or a scale, size or angle too large to
+work out (a scale beyond 1024, a width or height beyond 32767). It uses
+whole-number arithmetic only, so the compiled module, the pure-Python package
+and the native `.mpy` draw the same pixels.
+
 ## Turn a picture into Python source
 
 The pure-Python package can write a framebuffer out as a `.py` module, so an

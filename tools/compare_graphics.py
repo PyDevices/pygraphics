@@ -35,6 +35,7 @@ _GRAPHICS_PY_FILES = (
     "__init__.py",
     "_area.py",
     "_clip.py",
+    "_blend.py",
     "_blit_hooks.py",
     "_framebuf_plus.py",
     "_shapes.py",
