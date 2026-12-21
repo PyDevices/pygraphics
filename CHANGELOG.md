@@ -1,3 +1,7 @@
+## v0.3.1rc4 (2026-12-21)
+
+- Native releases: attach object representation evidence (#136)
+
 ## v0.3.1rc3 (2026-12-21)
 
 - FrameBuffer: blit_blend draws a sprite through its own alpha, scaled and turned (#134)
