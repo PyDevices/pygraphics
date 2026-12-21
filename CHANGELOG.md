@@ -1,3 +1,8 @@
+## v0.3.1rc3 (2026-12-21)
+
+- FrameBuffer: blit_blend draws a sprite through its own alpha, scaled and turned (#134)
+- Roadmap: blit a picture through its own transparency (#133)
+
 ## v0.3.1rc2 (2026-12-16)
 
 - pygraphics: build native modules with the shared MicroPython kit (#131)
