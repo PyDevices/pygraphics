@@ -1,3 +1,7 @@
+## v0.3.1rc6 (2026-12-23)
+
+- packaging: CPython 3.15 wheels (#142)
+
 ## v0.3.1rc5 (2026-12-23)
 
 - wheels: build and test macOS arm64 and x86_64 (#139)
