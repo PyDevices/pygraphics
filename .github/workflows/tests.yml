@@ -13,6 +13,10 @@ on:
       - 'tests/**'
       - 'scripts/**'
       - 'pyproject.toml'
+      - 'setup.py'
+      - 'MANIFEST.in'
+      - 'VERSION'
+      - '.github/workflows/publish-release-packages.yml'
       - 'pygraphics.pyi'
       - '.github/workflows/tests.yml'
   pull_request:
@@ -22,6 +26,10 @@ on:
       - 'tests/**'
       - 'scripts/**'
       - 'pyproject.toml'
+      - 'setup.py'
+      - 'MANIFEST.in'
+      - 'VERSION'
+      - '.github/workflows/publish-release-packages.yml'
       - 'pygraphics.pyi'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
@@ -58,6 +66,35 @@ jobs:
         env:
           PYGRAPHICS_TEST_NATIVE: '1'
         run: python -m unittest discover -s tests -v
+
+  macos-wheels:
+    name: macOS wheels (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test installed wheels
+        uses: pypa/cibuildwheel@v4.3.5
+        env:
+          CIBW_ARCHS_MACOS: ${{ matrix.arch }}
+      - name: List the four wheels
+        run: |
+          set -- wheelhouse/*.whl
+          printf '%s\n' "$@"
+          test -f "$1" && test "$#" -eq 4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-wheels-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
 
   # The README ends its unix-port recipe with `micropython tests/test_area.py`,
   # and that command was broken for months by a CPython-only os.environ in

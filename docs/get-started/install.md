@@ -11,8 +11,8 @@ pip install omnipython-pygraphics
 ```
 
 The package is called `omnipython-pygraphics` and you import `pygraphics`.
-There are compiled wheels for Linux on x86_64 and ARM64, Windows, Android and Pyodide;
-[Platforms](../reference/platforms.md) has the list and what to do on a Mac.
+There are compiled wheels for Linux, Windows, macOS, Android and Pyodide.
+See [Platforms](../reference/platforms.md) for Python versions and architectures.
 
 ## On a MicroPython-compatible board
 
