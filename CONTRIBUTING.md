@@ -121,8 +121,8 @@ only. To build with other user C modules, list them all in the one
 ## Build the wheels
 
 cibuildwheel builds them from the settings in `pyproject.toml`: CPython on
-Linux x86_64, Windows and Android, and one wheel per supported Pyodide
-version. For the browser wheels:
+Linux (x86_64 and aarch64), Windows, macOS (arm64 and x86_64) and Android,
+and one wheel per supported Pyodide version. For the browser wheels:
 
 ```bash
 pipx run cibuildwheel --platform pyodide
