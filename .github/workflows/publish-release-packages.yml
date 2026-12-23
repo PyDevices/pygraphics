@@ -26,8 +26,8 @@ jobs:
       distribution-name: omnipython-pygraphics
       wheel-filename-prefix: omnipython_pygraphics
       linux-aarch64: true
-      # 12 Linux/Windows, 8 macOS, 4 Android and 2 Pyodide wheels.
-      expected-wheel-count: 26
+      # 15 Linux/Windows, 10 macOS, 6 Android and 2 Pyodide wheels.
+      expected-wheel-count: 33
       mip-profile: pygraphics
       # Every version goes to production PyPI too; the pypi job below uploads.
       pypi-publish: true
