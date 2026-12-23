@@ -85,11 +85,11 @@ jobs:
         uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_ARCHS_MACOS: ${{ matrix.arch }}
-      - name: List the four wheels
+      - name: List the five wheels
         run: |
           set -- wheelhouse/*.whl
           printf '%s\n' "$@"
-          test -f "$1" && test "$#" -eq 4
+          test -f "$1" && test "$#" -eq 5
       - uses: actions/upload-artifact@v7
         with:
           name: macos-wheels-${{ matrix.arch }}
