@@ -1,3 +1,7 @@
+## v0.3.1rc5 (2026-12-23)
+
+- wheels: build and test macOS arm64 and x86_64 (#139)
+
 ## v0.3.1rc4 (2026-12-21)
 
 - Native releases: attach object representation evidence (#136)
