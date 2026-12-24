@@ -117,6 +117,21 @@ frozen. `blit_alpha` never copies the mask, so a frozen icon costs no RAM at
 all. [blit_alpha_icons.py](https://github.com/PyDevices/pygraphics/blob/main/examples/blit_alpha_icons.py)
 draws shapes from masks it builds in code.
 
+## Resize a picture once
+
+`scale_buffer` returns a resized copy of a packed pixel buffer, so you can size a
+picture for your screen when you load it rather than on every frame. Call it for
+the colours and again for the alpha plane, then draw both as below:
+
+```python
+import pygraphics
+
+colours = bytes(range(32))  # 4 x 4 RGB565 pixels
+alpha = bytes([255] * 16)
+big_colours = pygraphics.scale_buffer(colours, 4, 4, 6, 6, 2)  # 2 bytes a pixel
+big_alpha = pygraphics.scale_buffer(alpha, 4, 4, 6, 6, 1)  # 1 byte a pixel
+```
+
 ## Draw a sprite through its own transparency
 
 A sprite with soft edges is two buffers of the same size: the colours, packed

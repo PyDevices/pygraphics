@@ -1271,6 +1271,28 @@ static PyObject *cpy_blend_error(int rc, int format) {
 
 static char *cpy_blend_kwlist[] = {"buf", "alpha", "x", "y", "w", "h", "scale", "scale_y", "angle", "opacity", NULL};
 
+static PyObject *mod_scale_buffer(PyObject *self, PyObject *args) {
+    (void)self;
+    Py_buffer view;
+    int w, h, new_w, new_h, bpp;
+    if (!PyArg_ParseTuple(args, "y*iiiii", &view, &w, &h, &new_w, &new_h, &bpp)) {
+        return NULL;
+    }
+    size_t out_len = 0;
+    PyObject *out = NULL;
+    const char *error = gfx_scale_check((size_t)view.len, w, h, new_w, new_h, bpp, &out_len);
+    if (error != NULL) {
+        PyErr_Format(PyExc_ValueError, "scale_buffer: %s", error);
+    } else {
+        out = PyByteArray_FromStringAndSize(NULL, (Py_ssize_t)out_len);
+        if (out != NULL) {
+            gfx_scale_nearest((const uint8_t *)view.buf, w, h, (uint8_t *)PyByteArray_AsString(out), new_w, new_h, bpp);
+        }
+    }
+    PyBuffer_Release(&view);
+    return out;
+}
+
 static PyObject *framebuffer_blit_blend(GfxFrameBufferObject *self, PyObject *args, PyObject *kwds) {
     PyObject *buf, *alpha, *scale_y = Py_None;
     int x, y, w, h, opacity = 255;
@@ -3886,6 +3908,7 @@ static PyMethodDef module_methods[] = {
     {"blit_rect", mod_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", mod_blit_transparent, METH_VARARGS, NULL},
     {"blit_blend", (PyCFunction)mod_blit_blend, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"scale_buffer", mod_scale_buffer, METH_VARARGS, NULL},
     {"polygon", (PyCFunction)mod_polygon, METH_VARARGS | METH_KEYWORDS, NULL},
     {"load_image", mod_load_image, METH_VARARGS, NULL},
     {"save_image", mod_save_image, METH_VARARGS, NULL},

@@ -82,6 +82,13 @@ int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, co
 void gfx_blend_resample(const gfx_blend_plan_t *plan, const uint8_t *buf, int bpp, const uint8_t *alpha,
     int rx, int ry, int rw, int rh, uint8_t *out_buf, uint8_t *out_alpha);
 
+/* Nearest-pixel resize of a packed w x h buffer of ``bpp`` bytes a pixel to
+ * new_w x new_h: pixel (x, y) is source pixel (x * w / new_w, y * h / new_h),
+ * rounded down. gfx_scale_check returns NULL and the output's size in bytes,
+ * or what is wrong with the arguments; call it before gfx_scale_nearest. */
+const char *gfx_scale_check(size_t buf_len, int w, int h, int new_w, int new_h, int bpp, size_t *out_len);
+void gfx_scale_nearest(const uint8_t *buf, int w, int h, uint8_t *out, int new_w, int new_h, int bpp);
+
 /* Fast path when ``canvas`` was built by ``gfx_fb_canvas_init``. Returns 1 on success. */
 int gfx_canvas_try_fb_blit_rect(const gfx_canvas_t *canvas, const void *buf, int x, int y, int w, int h, int bpp);
 int gfx_canvas_try_fb_blit_fb(const gfx_canvas_t *canvas, const gfx_fb_t *source, int x, int y, int sx, int sy, int w, int h);

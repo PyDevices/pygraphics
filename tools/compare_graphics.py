@@ -85,6 +85,7 @@ _EXPECTED_EXPORTS = (
     "rect",
     "round_rect",
     "save_image",
+    "scale_buffer",
     "text",
     "text8",
     "text14",
@@ -678,6 +679,20 @@ def _check_framebuffer_ops(rep: _Reporter, native, py) -> None:
     _compare_buffers(rep, "FrameBuffer scroll", nbuf, pbuf, length)
 
 
+def _check_scale_buffer(rep: _Reporter, native, py) -> None:
+    src = bytes((i * 37 + (i >> 3)) & 0xFF for i in range(20 * 12 * 4))
+    for bpp in (1, 2, 3, 4):
+        for nw, nh in ((18, 11), (33, 7), (20, 12)):
+            size = nw * nh * bpp
+            _compare_buffers(
+                rep,
+                "scale_buffer {}x{} bpp {}".format(nw, nh, bpp),
+                native.scale_buffer(src, 20, 12, nw, nh, bpp),
+                py.scale_buffer(src, 20, 12, nw, nh, bpp),
+                size,
+            )
+
+
 def _check_module_shapes(rep: _Reporter, native, py) -> None:
     w, h = 32, 32
     length = w * h * 2
@@ -963,6 +978,7 @@ def run_compare(repo, *, verbose=True):
     _check_area(rep, native, py)
     _check_framebuffer_ops(rep, native, py)
     _check_module_shapes(rep, native, py)
+    _check_scale_buffer(rep, native, py)
     _check_draw(rep, native, py)
     _check_fonts(rep, native, py)
     _check_font_glyph_grid(rep, native, py)
