@@ -1,3 +1,7 @@
+## v0.3.1rc7 (2026-12-25)
+
+- pygraphics: scale_buffer resizes a pixel buffer by nearest pixel (#144)
+
 ## v0.3.1rc6 (2026-12-23)
 
 - packaging: CPython 3.15 wheels (#142)
