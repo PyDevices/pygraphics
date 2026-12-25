@@ -2037,6 +2037,25 @@ static mp_obj_t mod_blit_blend(size_t n_args, const mp_obj_t *args, mp_map_t *kw
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(mod_blit_blend_obj, 7, mod_blit_blend);
 
+/* scale_buffer(buf, w, h, new_w, new_h, bytes_per_pixel) */
+static mp_obj_t mod_scale_buffer(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(args[0], &bufinfo, MP_BUFFER_READ);
+    int w = mp_obj_get_int(args[1]), h = mp_obj_get_int(args[2]);
+    int new_w = mp_obj_get_int(args[3]), new_h = mp_obj_get_int(args[4]);
+    int bpp = mp_obj_get_int(args[5]);
+    size_t out_len = 0;
+    const char *error = gfx_scale_check(bufinfo.len, w, h, new_w, new_h, bpp, &out_len);
+    if (error != NULL) {
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("scale_buffer: %s"), error);
+    }
+    uint8_t *out = m_new(uint8_t, out_len);
+    gfx_scale_nearest(bufinfo.buf, w, h, out, new_w, new_h, bpp);
+    return mp_obj_new_bytearray_by_ref(out_len, out);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_scale_buffer_obj, 6, 6, mod_scale_buffer);
+
 static mp_obj_t clipped_blit(size_t n_args, const mp_obj_t *args, mp_map_t *kw_args) {
     enum { ARG_self, ARG_source, ARG_x, ARG_y, ARG_key_pos, ARG_palette_pos, ARG_key, ARG_palette };
     GFX_ARG_TABLE mp_arg_t allowed_args[] = {
@@ -2222,6 +2241,7 @@ static const mp_rom_map_elem_t graphics_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&mod_blit_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&mod_blit_transparent_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_blend), MP_ROM_PTR(&mod_blit_blend_obj) },
+    { MP_ROM_QSTR(MP_QSTR_scale_buffer), MP_ROM_PTR(&mod_scale_buffer_obj) },
     { MP_ROM_QSTR(MP_QSTR_polygon), MP_ROM_PTR(&mod_polygon_obj) },
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&mod_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&mod_text8_obj) },

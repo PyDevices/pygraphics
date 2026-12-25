@@ -680,6 +680,58 @@ void gfx_blend_resample(const gfx_blend_plan_t *plan, const uint8_t *buf, int bp
     }
 }
 
+const char *gfx_scale_check(size_t buf_len, int w, int h, int new_w, int new_h, int bpp, size_t *out_len) {
+    if (bpp < 1 || bpp > 4) {
+        return "bytes_per_pixel must be 1 to 4";
+    }
+    if (w < 0 || h < 0 || new_w < 0 || new_h < 0) {
+        return "negative width or height";
+    }
+    if (w > 32767 || h > 32767 || new_w > 32767 || new_h > 32767
+        || (uint32_t)new_w * (uint32_t)new_h > 0x7FFFFFFFu / (uint32_t)bpp) {
+        return "size out of range";
+    }
+    if (buf_len < (size_t)w * (size_t)h * (size_t)bpp) {
+        return "buffer shorter than w*h pixels";
+    }
+    *out_len = (size_t)new_w * (size_t)new_h * (size_t)bpp;
+    if (*out_len != 0 && (w == 0 || h == 0)) {
+        return "empty source";
+    }
+    return NULL;
+}
+
+void gfx_scale_nearest(const uint8_t *buf, int w, int h, uint8_t *out, int new_w, int new_h, int bpp) {
+    if (new_w == 0 || new_h == 0) {
+        return;
+    }
+    size_t row = (size_t)new_w * (size_t)bpp;
+    /* x * w / new_w, stepped with a remainder: no division for each pixel. */
+    int step = (w / new_w) * bpp, rem = w % new_w;
+    int last = -1;
+    for (int y = 0; y < new_h; y++, out += row) {
+        int sy = (int)((uint32_t)y * (uint32_t)h / (uint32_t)new_h);
+        if (sy == last) {
+            memcpy(out, out - row, row);
+            continue;
+        }
+        last = sy;
+        const uint8_t *s = buf + (size_t)sy * (size_t)w * (size_t)bpp;
+        uint8_t *d = out;
+        for (int x = 0, err = 0; x < new_w; x++) {
+            for (int k = 0; k < bpp; k++) {
+                *d++ = s[k];
+            }
+            s += step;
+            err += rem;
+            if (err >= new_w) {
+                err -= new_w;
+                s += bpp;
+            }
+        }
+    }
+}
+
 void gfx_fb_scroll(gfx_fb_t *fb, int xstep, int ystep) {
     unsigned int sx, y, xend, yend;
     int dx, dy;

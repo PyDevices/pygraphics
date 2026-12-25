@@ -838,6 +838,33 @@ def blit_blend(canvas, buf, alpha, x: int, y: int, w: int, h: int, scale: float 
         TypeError: If ``canvas`` has no ``blit_blend``.
     """
 
+def scale_buffer(buf, w: int, h: int, new_w: int, new_h: int, bytes_per_pixel: int) -> bytearray:
+    """Resize a packed pixel buffer by nearest pixel, into a new ``bytearray``.
+
+    Pixel ``(x, y)`` of the result is source pixel
+    ``(x * w // new_w, y * h // new_h)``, copied byte for byte. It is not a
+    drawing call: call it once for an ``RGB565`` picture (2 bytes per pixel) and
+    once for its alpha plane (1), keep both, and draw them with ``blit_blend``.
+    ``FrameBuffer.blit_blend(..., scale=)`` samples at pixel centres instead, so
+    the two can pick different source pixels.
+
+    Args:
+        buf (bytes): ``w * h`` pixels, row by row: ``bytes``, ``bytearray`` or a byte ``memoryview``.
+        w (int): Source width in pixels.
+        h (int): Source height in pixels.
+        new_w (int): Width of the result; 0 gives an empty result.
+        new_h (int): Height of the result; 0 gives an empty result.
+        bytes_per_pixel (int): 1 to 4.
+
+    Returns:
+        (bytearray): ``new_w * new_h * bytes_per_pixel`` bytes.
+
+    Raises:
+        ValueError: If ``bytes_per_pixel`` is not 1 to 4, if a size is negative or beyond
+            32767, if the result would exceed 2147483647 bytes, if ``buf`` is shorter than
+            ``w * h`` pixels, or if the source is empty and the result is not.
+    """
+
 def blit_transparent(canvas, buf, x: int, y: int, w: int, h: int, key: int) -> Area:
     """Blit a buffer with transparency.
 

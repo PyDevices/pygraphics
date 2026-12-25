@@ -27,6 +27,7 @@ Quick start::
 """
 
 from ._area import Area
+from ._blend import scale_buffer
 from ._font import Font, text, text8, text14, text16
 from ._framebuf_plus import (
     GS2_HMSB,
@@ -132,6 +133,7 @@ __all__ = [
     "rect",
     "round_rect",
     "save_image",
+    "scale_buffer",
     "text",
     "text8",
     "text14",

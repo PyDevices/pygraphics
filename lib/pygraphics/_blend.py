@@ -10,6 +10,8 @@ native ``.mpy`` needs no math library. Scales are signed 16.16 numbers, and an
 angle is a whole number of 1/65536 turns.
 """
 
+from struct import pack, unpack_from
+
 from ._trig import _SIN_Q15
 
 _QUARTER = (0, 65536, 0, -65536)
@@ -155,3 +157,45 @@ def resample(p, w, h, buf, alpha, bpp, rx, ry, rw, rh):
             out[o * bpp : (o + 1) * bpp] = buf[k * bpp : (k + 1) * bpp]
     return out, out_alpha
 
+
+def scale_buffer(buf, w, h, new_w, new_h, bytes_per_pixel):
+    """Return ``buf`` resized by nearest pixel, as a new ``bytearray``."""
+    bpp = bytes_per_pixel
+    error = None
+    if not 1 <= bpp <= 4:
+        error = "bytes_per_pixel must be 1 to 4"
+    elif min(w, h, new_w, new_h) < 0:
+        error = "negative width or height"
+    elif max(w, h, new_w, new_h) > 32767 or new_w * new_h * bpp > 0x7FFFFFFF:
+        error = "size out of range"
+    elif len(buf) < w * h * bpp:
+        error = "buffer shorter than w*h pixels"
+    elif new_w and new_h and not (w and h):
+        error = "empty source"
+    if error:
+        raise ValueError("scale_buffer: " + error)
+    row_len = new_w * bpp
+    out = bytearray(row_len * new_h)
+    if not out:
+        return out
+    src = memoryview(buf)
+    dst = memoryview(out)
+    cols = [x * w // new_w for x in range(new_w)]
+    # Whole 2- and 4-byte pixels go through struct; 3 bytes go one at a time.
+    code = "H" if bpp == 2 else "I" if bpp == 4 else None
+    if bpp == 3:
+        cols = [c * 3 + k for c in cols for k in range(3)]
+    last = -1
+    row = b""
+    for y in range(new_h):
+        sy = y * h // new_h
+        if sy != last:
+            last = sy
+            if code:
+                pixels = unpack_from("<%d%s" % (w, code), buf, sy * w * bpp)
+                row = pack("<%d%s" % (new_w, code), *[pixels[c] for c in cols])
+            else:
+                line = src[sy * w * bpp : (sy + 1) * w * bpp]
+                row = bytes([line[c] for c in cols])
+        dst[y * row_len : (y + 1) * row_len] = row
+    return out
