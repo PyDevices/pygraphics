@@ -35,7 +35,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  # A Release pull request gets this check in place of the tests below.
+  release:
+    uses: PyDevices/.github/.github/workflows/reusable-release-pr-check.yml@publishing-v37
+
   test:
+    needs: release
+    if: needs.release.outputs.release-only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -69,6 +75,8 @@ jobs:
 
   macos-wheels:
     name: macOS wheels (${{ matrix.arch }})
+    needs: release
+    if: needs.release.outputs.release-only != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -101,6 +109,8 @@ jobs:
   # tests/_env.py -- the fix landed without a job to keep it fixed. The parity
   # tools README.md names were in the same state: never run anywhere.
   micropython:
+    needs: release
+    if: needs.release.outputs.release-only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
