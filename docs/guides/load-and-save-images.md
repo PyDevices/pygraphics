@@ -180,6 +180,14 @@ pure-Python package and the native `.mpy` draw the same pixels.
 allocates a temporary colour buffer and alpha buffer, sized to the visible
 region, when a sprite crosses the clip.
 
+To draw many sprites at once, give `fb.blit_batch` a list of
+`(buf, alpha, x, y, w, h)` records, each with an optional `opacity` on the end.
+It draws them in order, clipped to the framebuffer, as if you had called
+`blit_blend` for each, but with one call into the compiled module. It returns
+nothing, and if a record is bad the draws before it stay visible. Sprites that
+share an alpha buffer are cheaper still: the compiled module works out where
+each row of a small alpha buffer is empty once and skips those pixels.
+
 ## Turn a picture into Python source
 
 The pure-Python package can write a framebuffer out as a `.py` module, so an

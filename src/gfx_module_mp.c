@@ -666,6 +666,37 @@ static mp_obj_t framebuf_blit_blend(size_t n_args, const mp_obj_t *args, mp_map_
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(framebuf_blit_blend_obj, 7, framebuf_blit_blend);
 
+static mp_obj_t framebuf_blit_batch(mp_obj_t self_in, mp_obj_t commands) {
+    gfx_batch_t batch;
+    batch.used = 0;
+    mp_obj_framebuf_t *self = framebuf_from_obj(self_in);
+    size_t count;
+    mp_obj_t *rows;
+    mp_obj_get_array(commands, &count, &rows);
+    for (size_t i = 0; i < count; ++i) {
+        size_t n;
+        mp_obj_t *row;
+        mp_obj_get_array(rows[i], &n, &row);
+        if (n != 6 && n != 7) {
+            mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: expected 6 or 7 fields"));
+        }
+        int x = mp_obj_get_int(row[2]), y = mp_obj_get_int(row[3]);
+        int w = mp_obj_get_int(row[4]), h = mp_obj_get_int(row[5]);
+        int opacity = n == 7 ? mp_obj_get_int(row[6]) : 255;
+        mp_buffer_info_t buf, alpha;
+        mp_get_buffer_raise(row[0], &buf, MP_BUFFER_READ);
+        bool masked = row[1] != mp_const_none;
+        if (masked) {
+            mp_get_buffer_raise(row[1], &alpha, MP_BUFFER_READ);
+        }
+        int rc = gfx_fb_blit_command(&batch, &self->fb, buf.buf, buf.len, masked ? alpha.buf : NULL,
+            masked ? alpha.len : 0, x, y, w, h, opacity);
+        gfxmp_blend_raise(rc, self->fb.format);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(framebuf_blit_batch_obj, framebuf_blit_batch);
+
 /* The pure-Python package does int(deg * (256 / 360)) and
  * int(rad * 40.74366543152521). Doing the same arithmetic through the
  * interpreter gives the same steps on every port, float or double, and keeps
@@ -952,6 +983,7 @@ static const mp_rom_map_elem_t framebuf_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit_rect), MP_ROM_PTR(&framebuf_blit_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_transparent), MP_ROM_PTR(&framebuf_blit_transparent_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_alpha), MP_ROM_PTR(&framebuf_blit_alpha_obj) },
+    { MP_ROM_QSTR(MP_QSTR_blit_batch), MP_ROM_PTR(&framebuf_blit_batch_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_blend), MP_ROM_PTR(&framebuf_blit_blend_obj) },
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&framebuf_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_text8), MP_ROM_PTR(&framebuf_text8_obj) },

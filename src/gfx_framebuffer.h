@@ -76,6 +76,21 @@ int gfx_blend_plan(gfx_blend_plan_t *plan, int w, int h, int scale_x_q, int scal
 int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
     int x, int y, int w, int h, int scale_x_q, int scale_y_q, int angle_u, int opacity, gfx_area_t *area);
 
+/* A batch may reuse a small sprite many times. Keep its nonempty row
+ * extents on the stack only while replaying the commands. */
+typedef struct {
+    const uint8_t *mask;
+    uint8_t width, height, left[64], right[64];
+} gfx_mask_bounds_t;
+
+typedef struct {
+    gfx_mask_bounds_t entries[4];
+    unsigned used;
+} gfx_batch_t;
+
+int gfx_fb_blit_command(gfx_batch_t *batch, const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len,
+    const uint8_t *alpha, size_t alpha_len, int x, int y, int w, int h, int opacity);
+
 /* Sample the w x h source into the rw x rh part of the plan's box that starts
  * at (rx, ry): ``out_buf`` gets rw*rh*bpp colour bytes and ``out_alpha`` rw*rh
  * alpha bytes, 0 where the source doesn't reach. */

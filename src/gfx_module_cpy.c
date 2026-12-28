@@ -1330,6 +1330,56 @@ static PyObject *framebuffer_blit_blend(GfxFrameBufferObject *self, PyObject *ar
     return cpy_blend_error(rc, self->fb.format);
 }
 
+static PyObject *framebuffer_blit_batch(GfxFrameBufferObject *self, PyObject *commands) {
+    gfx_batch_t batch;
+    batch.used = 0;
+    if (!PyList_Check(commands) && !PyTuple_Check(commands)) {
+        return PyErr_Format(PyExc_TypeError, "blit_batch: expected list or tuple");
+    }
+    PyObject *rows = PySequence_Tuple(commands);
+    if (!rows) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(rows); ++i) {
+        PyObject *item = PyTuple_GET_ITEM(rows, i);
+        if (!PyList_Check(item) && !PyTuple_Check(item)) {
+            Py_DECREF(rows);
+            return PyErr_Format(PyExc_TypeError, "blit_batch: expected list or tuple");
+        }
+        PyObject *row = PySequence_Tuple(item);
+        if (!row) {
+            Py_DECREF(rows);
+            return NULL;
+        }
+        PyObject *buf, *alpha;
+        int x, y, w, h, opacity = 255;
+        int rc = GFX_BLEND_OK;
+        if (PyTuple_GET_SIZE(row) != 6 && PyTuple_GET_SIZE(row) != 7) {
+            PyErr_SetString(PyExc_ValueError, "blit_batch: expected 6 or 7 fields");
+        } else if (PyArg_ParseTuple(row, "OOiiii|i", &buf, &alpha, &x, &y, &w, &h, &opacity)) {
+            Py_buffer view, mask;
+            if (PyObject_GetBuffer(buf, &view, PyBUF_SIMPLE) == 0) {
+                if (alpha == Py_None || PyObject_GetBuffer(alpha, &mask, PyBUF_SIMPLE) == 0) {
+                    rc = gfx_fb_blit_command(&batch, &self->fb, view.buf, view.len,
+                        alpha == Py_None ? NULL : mask.buf, alpha == Py_None ? 0 : mask.len,
+                        x, y, w, h, opacity);
+                    if (alpha != Py_None) {
+                        PyBuffer_Release(&mask);
+                    }
+                }
+                PyBuffer_Release(&view);
+            }
+        }
+        Py_DECREF(row);
+        if (PyErr_Occurred() || rc != GFX_BLEND_OK) {
+            Py_DECREF(rows);
+            return rc == GFX_BLEND_OK ? NULL : cpy_blend_error(rc, self->fb.format);
+        }
+    }
+    Py_DECREF(rows);
+    Py_RETURN_NONE;
+}
+
 static PyObject *framebuffer_text_common(GfxFrameBufferObject *self, PyObject *args, PyObject *kwds, int fixed_height) {
     static char *kwlist_h[] = {"s", "x", "y", "c", "scale", "inverted", "font_data", "height", NULL};
     static char *kwlist[] = {"s", "x", "y", "c", "scale", "inverted", "font_data", NULL};
@@ -1730,6 +1780,7 @@ static PyMethodDef framebuffer_methods[] = {
     {"blit_rect", (PyCFunction)framebuffer_blit_rect, METH_VARARGS, NULL},
     {"blit_transparent", (PyCFunction)framebuffer_blit_transparent, METH_VARARGS, NULL},
     {"blit_alpha", (PyCFunction)framebuffer_blit_alpha, METH_VARARGS, NULL},
+    {"blit_batch", (PyCFunction)framebuffer_blit_batch, METH_O, NULL},
     {"blit_blend", (PyCFunction)framebuffer_blit_blend, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text", (PyCFunction)framebuffer_text, METH_VARARGS | METH_KEYWORDS, NULL},
     {"text8", (PyCFunction)framebuffer_text8, METH_VARARGS | METH_KEYWORDS, NULL},

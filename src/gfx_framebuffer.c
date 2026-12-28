@@ -589,7 +589,126 @@ static inline int blend_alpha(int a, int opacity) {
     return opacity == 255 ? a : (a * opacity + 127) / 255;
 }
 
-int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
+/* Red and blue fit in separate 16-bit lanes even after weighting. For
+ * each channel, t = sum + 128 gives (t + (t >> 8)) >> 8 == (sum + 127) / 255.
+ * Keep green in place and mask off the neighbouring lane before adding. */
+static inline int gfx_little_endian(void) {
+    const uint16_t one = 1;
+    return *(const uint8_t *)&one;
+}
+
+static inline uint16_t blend565(uint32_t s, uint32_t d, uint32_t a) {
+    uint32_t inv = 255 - a;
+    uint32_t sr = ((s & 0xf800) << 5) | (s & 31);
+    uint32_t dr = ((d & 0xf800) << 5) | (d & 31);
+    uint32_t rb = sr * a + dr * inv + 0x00800080;
+    uint32_t g = (s & 0x07e0) * a + (d & 0x07e0) * inv + (128 << 5);
+    rb += (rb >> 8) & 0x001f001f;
+    g += g >> 8;
+    return (uint16_t)(((rb >> 13) & 0xf800) | ((g >> 8) & 0x07e0) | ((rb >> 8) & 31));
+}
+
+/* Flat colours often span several pixels. Reuse a mix only while both
+ * colours and the alpha match, even where another sprite crosses the row. */
+static void blend565_mask(uint16_t *dst, const uint16_t *src, const uint8_t *mask, int n) {
+    int i = 0;
+    while (i < n) {
+        unsigned a = mask[i];
+        if (a == 0) {
+            do {
+                ++i;
+            } while (i < n && mask[i] == 0);
+        } else if (a == 255) {
+            do {
+                dst[i] = src[i];
+                ++i;
+            } while (i < n && mask[i] == 255);
+        } else {
+            uint16_t s = src[i], d = dst[i];
+            uint16_t out = blend565(s, d, a);
+            do {
+                dst[i++] = out;
+            } while (i < n && mask[i] == a && src[i] == s && dst[i] == d);
+        }
+    }
+}
+
+static const gfx_mask_bounds_t *mask_bounds(gfx_batch_t *batch, const gfx_fb_t *fb,
+    const uint8_t *mask, int w, int h) {
+    if (!batch || !mask || w > 64 || h > 64) {
+        return NULL;
+    }
+    /* An earlier draw can change a mask backed by the destination itself. */
+    uintptr_t m = (uintptr_t)mask, d = (uintptr_t)fb->buf;
+    if (m < d ? d - m < (size_t)w * h : m - d < (size_t)fb->stride * fb->height * 2) {
+        return NULL;
+    }
+    for (unsigned i = 0; i < batch->used; ++i) {
+        gfx_mask_bounds_t *b = &batch->entries[i];
+        if (b->mask == mask && b->width == w && b->height == h) {
+            return b;
+        }
+    }
+    if (batch->used == sizeof(batch->entries) / sizeof(batch->entries[0])) {
+        return NULL;
+    }
+    gfx_mask_bounds_t *b = &batch->entries[batch->used++];
+    b->mask = mask;
+    b->width = w;
+    b->height = h;
+    for (int j = 0; j < h; ++j, mask += w) {
+        int l = 0, r = w;
+        while (l < w && !mask[l]) {
+            ++l;
+        }
+        while (r > l && !mask[r - 1]) {
+            --r;
+        }
+        b->left[j] = l;
+        b->right[j] = r;
+    }
+    return b;
+}
+
+static void blend565_rows(const gfx_fb_t *fb, const uint8_t *buf, const uint8_t *alpha,
+    int x, int y, int w, int opacity, int x0, int y0, int x1, int y1, const gfx_mask_bounds_t *bounds) {
+    for (int j = y0; j < y1; ++j) {
+        int left = x0, right = x1;
+        if (bounds) {
+            int row = j - y;
+            if (left < x + bounds->left[row]) {
+                left = x + bounds->left[row];
+            }
+            if (right > x + bounds->right[row]) {
+                right = x + bounds->right[row];
+            }
+            if (left >= right) {
+                continue;
+            }
+        }
+        size_t k = (size_t)(j - y) * w + (left - x);
+        const uint8_t *src = buf + 2 * k;
+        const uint8_t *mask = alpha ? alpha + k : NULL;
+        uint16_t *dst = (uint16_t *)fb->buf + (size_t)j * fb->stride + left;
+        int n = right - left;
+        if (mask && opacity == 255 && !((uintptr_t)src & 1) && gfx_little_endian()) {
+            blend565_mask(dst, (const uint16_t *)src, mask, n);
+            continue;
+        }
+        for (int i = 0; i < n; ++i) {
+            unsigned a = mask ? mask[i] : 255;
+            if (!a) {
+                continue;
+            }
+            a = blend_alpha(a, opacity);
+            /* A source may start at an odd byte in a memoryview. */
+            uint32_t s = blend_read(src + 2 * i, GFX_RGB565);
+            dst[i] = a == 255 ? (uint16_t)s : blend565(s, dst[i], a);
+        }
+    }
+}
+
+static int blit_blend(gfx_batch_t *batch, const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
     int x, int y, int w, int h, int scale_x_q, int scale_y_q, int angle_u, int opacity, gfx_area_t *area) {
     int format = fb->format;
     gfx_area_init(area, 0, 0, 0, 0);
@@ -616,12 +735,17 @@ int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, co
     }
     int x0 = x < 0 ? 0 : x;
     int y0 = y < 0 ? 0 : y;
-    int x1 = (x + plan.bw < fb->width) ? x + plan.bw : fb->width;
-    int y1 = (y + plan.bh < fb->height) ? y + plan.bh : fb->height;
+    int x1 = x < fb->width - plan.bw ? x + plan.bw : fb->width;
+    int y1 = y < fb->height - plan.bh ? y + plan.bh : fb->height;
     if (x0 >= x1 || y0 >= y1) {
         return GFX_BLEND_OK;
     }
     gfx_area_init(area, x0, y0, x1 - x0, y1 - y0);
+    if (plan.fast && format == GFX_RGB565) {
+        blend565_rows(fb, buf, alpha, x, y, w, opacity, x0, y0, x1, y1,
+            mask_bounds(batch, fb, alpha, w, h));
+        return GFX_BLEND_OK;
+    }
     for (int j = y0; j < y1; j++) {
         int64_t u2 = 0, v2 = 0;
         if (!plan.fast) {
@@ -653,6 +777,19 @@ int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, co
         }
     }
     return GFX_BLEND_OK;
+}
+
+int gfx_fb_blit_blend(const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len, const uint8_t *alpha, size_t alpha_len,
+    int x, int y, int w, int h, int scale_x_q, int scale_y_q, int angle_u, int opacity, gfx_area_t *area) {
+    return blit_blend(NULL, fb, buf, buf_len, alpha, alpha_len,
+        x, y, w, h, scale_x_q, scale_y_q, angle_u, opacity, area);
+}
+
+int gfx_fb_blit_command(gfx_batch_t *batch, const gfx_fb_t *fb, const uint8_t *buf, size_t buf_len,
+    const uint8_t *alpha, size_t alpha_len, int x, int y, int w, int h, int opacity) {
+    gfx_area_t area;
+    return blit_blend(batch, fb, buf, buf_len, alpha, alpha_len,
+        x, y, w, h, 65536, 65536, 0, opacity, &area);
 }
 
 void gfx_blend_resample(const gfx_blend_plan_t *plan, const uint8_t *buf, int bpp, const uint8_t *alpha,
