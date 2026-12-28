@@ -594,6 +594,24 @@ class FrameBuffer(_FrameBuffer):
                 self.pixel(i, j, out)
         return Area(x, y, w, h) if self._areas else None
 
+    def blit_batch(self, commands):
+        """Draw untransformed sprites in order, clipping each to the framebuffer.
+
+        Pass a list or tuple of (buf, alpha, x, y, w, h) records, each
+        optionally ending with opacity (0 to 255). A record can also be a list.
+        The buffers follow the same rules as `blit_blend`. No areas are returned.
+        If a record fails, earlier draws remain visible.
+        """
+        if not isinstance(commands, (list, tuple)):
+            raise TypeError("blit_batch: expected list or tuple")
+        for row in commands:
+            if not isinstance(row, (list, tuple)):
+                raise TypeError("blit_batch: expected list or tuple")
+            if len(row) not in (6, 7):
+                raise ValueError("blit_batch: expected 6 or 7 fields")
+            self.blit_blend(row[0], row[1], row[2], row[3], row[4], row[5],
+                            opacity=row[6] if len(row) == 7 else 255)
+
     def blit_blend(self, buf, alpha, x, y, w, h, scale=1.0, scale_y=None, angle=0.0, opacity=255):
         """
         Blend a colour buffer over the framebuffer through its own alpha buffer,

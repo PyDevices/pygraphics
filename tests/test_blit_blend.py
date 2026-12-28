@@ -627,5 +627,88 @@ class TestPureParity(unittest.TestCase):
             self.assertEqual(bytes(native.buffer), bytes(pure.buffer), (n, fmt, w, h, x, y, kw))
 
 
+class TestBatch(unittest.TestCase):
+    def test_order_clipping_stride_and_opacity(self):
+        for fmt in FORMATS:
+            _, buf = source(fmt, 4, 3)
+            mask = bytes((0, 71, 255, 128)) * 3
+            commands = [(buf, mask, -1, -1, 4, 3), [buf, None, 1, 1, 4, 3, 98],
+                        (buf, mask, 3, 2, 4, 3, 170), (buf, mask, 5, 0, 4, 3)]
+            expected = bytearray([79] * (7 * 4 * BPP[fmt]))
+            actual = bytearray(expected)
+            ref = FrameBuffer(expected, 5, 4, fmt, 7)
+            dst = FrameBuffer(actual, 5, 4, fmt, 7)
+            for row in commands:
+                ref.blit_blend(*row[:6], opacity=row[6] if len(row) == 7 else 255)
+            self.assertIsNone(dst.blit_batch([]))
+            self.assertIsNone(dst.blit_batch(commands))
+            self.assertEqual(expected, actual)
+
+    def test_packed_lanes_match_independent_channels(self):
+        rng = random.Random(74)
+        for opacity in (1, 92, 254, 255):
+            src = [rng.randrange(65536) for _ in range(4096)]
+            old = [rng.randrange(65536) for _ in src]
+            mask = bytes(range(256)) * 16
+            buf = memoryview(b"!" + pack(RGB565, src))[1:]
+            dst = bytearray(pack(RGB565, old))
+            fb = FrameBuffer(dst, 256, 16, RGB565, areas=False)
+            fb.blit_batch(((buf, mask, 0, 0, 256, 16, opacity),))
+            self.assertEqual(dst, pack(RGB565, [mix(RGB565, s, d, effective(a, opacity))
+                                                for s, d, a in zip(src, old, mask, strict=True)]))
+
+    def test_runs_end_on_changes_to_either_colour_or_alpha(self):
+        src = [0xFFFF] * 9 + [0xF800] * 10
+        old = [0x1234] * 7 + [0x07E0] * 12
+        mask = bytes([0] * 2 + [255] * 3 + [192] * 10 + [55] * 4)
+        dst = bytearray(pack(RGB565, old))
+        fb = FrameBuffer(dst, len(src), 1, RGB565)
+        fb.blit_batch([(pack(RGB565, src), mask, 0, 0, len(src), 1)])
+        self.assertEqual(dst, pack(RGB565, [mix(RGB565, s, d, a) for s, d, a in zip(src, old, mask, strict=True)]))
+
+    def test_reused_masks_with_empty_rows_clipping_and_stride_changes(self):
+        rng = random.Random(27)
+        masks = []
+        for _ in range(6):
+            mask = bytearray(64 * 64)
+            for y in range(3, 63):
+                left = y * 64 + rng.randrange(20)
+                mask[left:left + 22] = bytes(rng.randrange(256) for _ in range(22))
+            masks.append(mask)
+        src = pack(RGB565, [rng.randrange(65536) for _ in range(64 * 64)])
+        expected = bytearray([17] * (101 * 80 * 2))
+        actual = bytearray(expected)
+        ref = FrameBuffer(expected, 97, 80, RGB565, 101)
+        dst = FrameBuffer(actual, 97, 80, RGB565, 101)
+        for _ in range(2):
+            rows = [(src, m, x, y, w, 64, a)
+                    for x, y, w, a in ((-21, -8, 64, 255), (70, 30, 64, 142),
+                                        (12, 0, 43, 255), (30, 11, 64, 255))
+                    for m in masks]
+            for row in rows:
+                ref.blit_blend(*row[:6], opacity=row[6])
+            dst.blit_batch(rows)
+            self.assertEqual(actual, expected)
+            masks[0][:] = b"\xff" * len(masks[0])
+
+    def test_mask_in_destination_changes_between_draws(self):
+        buf = bytearray(16)
+        fb = FrameBuffer(buf, 8, 1, RGB565)
+        row = (b"\xff" * 8, memoryview(buf)[:4], 4, 0, 4, 1)
+        fb.blit_batch([row, (b"\xff" * 4, None, 0, 0, 2, 1), row])
+        self.assertEqual(buf[8:], b"\xff" * 8)
+
+    def test_error_keeps_previous_draws(self):
+        dst = make(RGB565, 2, 2)
+        ok = (b"\xff\xff", None, 0, 0, 1, 1)
+        for bad in [ok[:5], ok + (256,), (b"", None, 0, 0, 1, 1),
+                    (ok[0], b"", 0, 0, 1, 1), ok[:4] + (32768, 1)]:
+            with self.assertRaises(ValueError):
+                dst.blit_batch([ok, bad])
+            self.assertEqual(dst.pixel(0, 0), 65535)
+        with self.assertRaises(TypeError):
+            dst.blit_batch([1])
+
+
 if __name__ == "__main__":
     unittest.main()

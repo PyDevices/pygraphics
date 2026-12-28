@@ -498,6 +498,16 @@ class FrameBuffer:
             (Area): The bounding box of the blitted area.
         """
 
+    def blit_batch(self, commands: list | tuple, /) -> None:
+        """Draw untransformed sprites in order, clipping each to the framebuffer.
+
+        Pass a list or tuple of (buf, alpha, x, y, w, h) records, each
+        optionally ending with opacity (0 to 255). A record can also be a list.
+        The buffers follow the same rules as `blit_blend`. No areas are returned.
+        If a record fails, earlier draws remain visible.
+        """
+        ...
+
     def blit_blend(self, buf, alpha, x: int, y: int, w: int, h: int, scale: float = 1.0, scale_y: float | None = None, angle: float = 0.0, opacity: int = 255) -> Area:
         """Blend a colour buffer through its own alpha buffer, scaled and rotated.
 
