@@ -180,7 +180,160 @@ gfx_area_t gfx_shapes_fill(const gfx_canvas_t *canvas, int c) {
     return gfx_area_from_rect(0, 0, canvas->width, canvas->height);
 }
 
+/* 64-bit multiply and divide by shifts and adds. A native module links no
+ * libgcc, so a 64-bit * or / would not link for some targets. */
+static uint64_t mul_u32(uint32_t a, uint32_t b) {
+    uint64_t wide = a;
+    uint64_t out = 0;
+    while (b) {
+        out += wide & (0 - (uint64_t)(b & 1));
+        wide <<= 1;
+        b >>= 1;
+    }
+    return out;
+}
+
+static uint64_t divmod_u64(uint64_t n, uint64_t d, uint64_t *rest) {
+    uint64_t q = 0;
+    uint64_t r = 0;
+    for (int i = 0; i < 64; i++) {
+        r = (r << 1) | (n >> 63);
+        n <<= 1;
+        q <<= 1;
+        if (r >= d) {
+            r -= d;
+            q |= 1;
+        }
+    }
+    *rest = r;
+    return q;
+}
+
+/* An edge of the area a far-off line returns, held to +-2^28, so w stays under 2^30. A canvas is far
+ * smaller, so the area still covers every pixel drawn, and x + w can't overflow
+ * in the area helpers or the small ints of a 31-bit port. */
+#define AREA_EDGE_MAX (1 << 28)
+static int area_edge(int v) {
+    return v > AREA_EDGE_MAX ? AREA_EDGE_MAX : (v < -AREA_EDGE_MAX ? -AREA_EDGE_MAX : v);
+}
+
+/* The line for an endpoint far off the canvas. It runs in 64 bits and only over
+ * the canvas, so an endpoint at INT_MAX or INT_MIN can't overflow and a line far
+ * off the canvas costs no more than one across it. The pixels drawn are the ones
+ * a walk from the first endpoint would reach: the walk skips ahead to the canvas
+ * edge with the error term it would have had there. */
+static gfx_area_t line_wide(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1, int oy1, int col) {
+    int64_t x0 = ox0;
+    int64_t y0 = oy0;
+    int64_t x1 = ox1;
+    int64_t y1 = oy1;
+    int x_min = MIN(ox0, ox1);
+    int y_min = MIN(oy0, oy1);
+    int x_max = MAX(ox0, ox1);
+    int y_max = MAX(oy0, oy1);
+    int ax = area_edge(x_min);
+    int ay = area_edge(y_min);
+    gfx_area_t area = gfx_area_from_rect(ax, ay, area_edge(x_max) - ax + 1, area_edge(y_max) - ay + 1);
+
+    if (ox0 == ox1) {
+        int top = MAX(y_min, 0);
+        int bottom = MIN(y_max, canvas->height - 1);
+        if (ox0 >= 0 && ox0 < canvas->width && top <= bottom) {
+            canvas->vline(canvas->ctx, ox0, top, bottom - top + 1, col);
+        }
+        return area;
+    }
+    if (oy0 == oy1) {
+        int left = MAX(x_min, 0);
+        int right = MIN(x_max, canvas->width - 1);
+        if (oy0 >= 0 && oy0 < canvas->height && left <= right) {
+            canvas->hline(canvas->ctx, left, oy0, right - left + 1, col);
+        }
+        return area;
+    }
+
+    int64_t dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    int64_t dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    bool steep = dy > dx;
+    if (steep) {
+        int64_t t = x0;
+        x0 = y0;
+        y0 = t;
+        t = x1;
+        x1 = y1;
+        y1 = t;
+        t = dx;
+        dx = dy;
+        dy = t;
+    }
+    if (x0 > x1) {
+        int64_t t = x0;
+        x0 = x1;
+        x1 = t;
+        t = y0;
+        y0 = y1;
+        y1 = t;
+    }
+
+    /* The walk's first step on the canvas, and its last. */
+    int64_t limit = steep ? canvas->height : canvas->width;
+    if (x1 < 0 || x0 >= limit) {
+        return area;
+    }
+    int64_t skip = x0 < 0 ? -x0 : 0;
+    if (x1 >= limit) {
+        x1 = limit - 1;
+    }
+
+    /* After skip steps the error is dx / 2 - skip * dy, plus dx for each time
+     * it went below zero. skip * dy stays under 2^64, so it is unsigned. */
+    bool down = y0 < y1;
+    int64_t err = dx >> 1;
+    if (skip) {
+        uint64_t spent = mul_u32((uint32_t)skip, (uint32_t)dy);
+        uint64_t have = (uint64_t)err;
+        if (spent <= have) {
+            err = (int64_t)(have - spent);
+        } else {
+            uint64_t short_by = spent - have;
+            uint64_t rest;
+            uint64_t turns = divmod_u64(short_by, (uint64_t)dx, &rest);
+            if (rest) {
+                turns++;
+                err = dx - (int64_t)rest;
+            } else {
+                err = 0;
+            }
+            y0 += down ? (int64_t)turns : -(int64_t)turns;
+        }
+        x0 += skip;
+    }
+
+    for (; x0 <= x1; x0++) {
+        if (steep) {
+            gfx_shapes_pixel(canvas, (int)y0, (int)x0, col);
+        } else {
+            gfx_shapes_pixel(canvas, (int)x0, (int)y0, col);
+        }
+        err -= dy;
+        if (err < 0) {
+            y0 += down ? 1 : -1;
+            err += dx;
+        }
+    }
+    return area;
+}
+
+/* Endpoints within this of the origin walk in plain int: 2 * dx and the error
+ * term fit with room to spare. Anything farther goes through line_wide. */
+#define LINE_NEAR 16384
+#define LINE_IS_NEAR(v) ((v) >= -LINE_NEAR && (v) <= LINE_NEAR)
+
 gfx_area_t gfx_shapes_line(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1, int oy1, int col) {
+    if (!LINE_IS_NEAR(ox0) || !LINE_IS_NEAR(oy0) || !LINE_IS_NEAR(ox1) || !LINE_IS_NEAR(oy1)) {
+        return line_wide(canvas, ox0, oy0, ox1, oy1, col);
+    }
+
     int x0 = ox0;
     int y0 = oy0;
     int x1 = ox1;

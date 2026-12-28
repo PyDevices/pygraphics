@@ -15,7 +15,7 @@ Format constants match MicroPython ``framebuf`` where applicable:
 import sys
 
 from . import _blend, _font, _shapes
-from ._area import Area
+from ._area import Area, _line_area
 from ._blit_hooks import canvas_bytes_per_pixel, clip_blit_bounds
 
 
@@ -329,7 +329,7 @@ class FrameBuffer(_FrameBuffer):
             (Area): Bounding box of the line
         """
         super().line(x1, y1, x2, y2, c)
-        return Area(min(x1, x2), min(y1, y2), abs(x2 - x1) + 1, abs(y2 - y1) + 1) if self._areas else None
+        return _line_area(x1, y1, x2, y2) if self._areas else None
 
     def poly(self, x, y, coords, c, f=False):
         """

@@ -21,7 +21,7 @@ raw ``blit_rect`` row path.
 
 """
 
-from ._area import Area, _result
+from ._area import Area, _line_area, _result
 from ._blit_hooks import (
     blit_rect_dispatch,
     canvas_accepts_blit_transparent,
@@ -618,11 +618,11 @@ def line(canvas, x0, y0, x1, y1, c):
     """
     bx0, by0, bx1, by1 = x0, y0, x1, y1
     if x0 == x1:
-        y = min(y1, y0)
-        return vline(canvas, x0, y, abs(y1 - y0) + 1, c)
+        vline(canvas, x0, min(y1, y0), abs(y1 - y0) + 1, c)
+        return _result(canvas, _line_area(bx0, by0, bx1, by1))
     if y0 == y1:
-        x = min(x1, x0)
-        return hline(canvas, x, y0, abs(x1 - x0) + 1, c)
+        hline(canvas, min(x1, x0), y0, abs(x1 - x0) + 1, c)
+        return _result(canvas, _line_area(bx0, by0, bx1, by1))
 
     steep = abs(y1 - y0) > abs(x1 - x0)
     if steep:
@@ -635,6 +635,20 @@ def line(canvas, x0, y0, x1, y1, c):
     dy = abs(y1 - y0)
     err = dx // 2
     ystep = 1 if y0 < y1 else -1
+    # Walk only the part over the canvas: skip ahead to its edge with the error
+    # term the walk would have had there, so a line far off the canvas is quick.
+    limit = canvas.height if steep else canvas.width
+    if x1 < 0 or x0 >= limit:
+        return _result(canvas, _line_area(bx0, by0, bx1, by1))
+    if x0 < 0:
+        skip = -x0
+        err -= skip * dy
+        if err < 0:
+            turns = -(err // dx)
+            y0 += ystep * turns
+            err += turns * dx
+        x0 = 0
+    x1 = min(x1, limit - 1)
     put = getattr(canvas, "pixel", None)
     while x0 <= x1:
         if steep:
@@ -651,9 +665,7 @@ def line(canvas, x0, y0, x1, y1, c):
             y0 += ystep
             err += dx
         x0 += 1
-    left = min(bx1, bx0)
-    top = min(by1, by0)
-    return _result(canvas, Area(left, top, abs(bx1 - bx0), abs(by1 - by0)))
+    return _result(canvas, _line_area(bx0, by0, bx1, by1))
 
 
 def pixel(canvas, x, y, c):

@@ -288,7 +288,18 @@ def _line(fb, x1, y1, x2, y2, c):
         sx, sy = sy, sx
 
     e = 2 * dy - dx
-    for _ in range(dx):
+    # Walk only the part over the framebuffer. Skip ahead to its edge with the
+    # state the walk would have had there, so a line far off it is quick.
+    limit = fb._height if steep else fb._width
+    first = max(0, -x1 if sx > 0 else x1 - limit + 1)
+    last = min(dx - 1, limit - 1 - x1 if sx > 0 else x1)
+    if 0 < first <= last:
+        v = e + 2 * dy * (first - 1)
+        turns = v // (2 * dx) + 1 if v >= 0 else 0
+        e = v - 2 * dx * turns + 2 * dy
+        y1 += sy * turns
+        x1 += sx * first
+    for _ in range(last - first + 1):
         if steep:
             if 0 <= y1 < fb._width and 0 <= x1 < fb._height:
                 fb._format.set_pixel(fb, y1, x1, c)
