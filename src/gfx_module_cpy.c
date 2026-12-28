@@ -1354,8 +1354,21 @@ static PyObject *framebuffer_blit_batch(GfxFrameBufferObject *self, PyObject *co
         PyObject *buf, *alpha;
         int x, y, w, h, opacity = 255;
         int rc = GFX_BLEND_OK;
-        if (PyTuple_GET_SIZE(row) != 6 && PyTuple_GET_SIZE(row) != 7) {
-            PyErr_SetString(PyExc_ValueError, "blit_batch: expected 6 or 7 fields");
+        if (PyTuple_GET_SIZE(row) == 8) {
+            int op, color, fill;
+            Py_buffer mask = {0};
+            if (PyArg_ParseTuple(row, "iiiiiiiO", &op, &x, &y, &w, &h, &color, &fill, &alpha)
+                && (op != 4 || PyObject_GetBuffer(alpha, &mask, PyBUF_SIMPLE) == 0)) {
+                if (!gfx_shapes_command(&self->canvas, &self->fb, op, x, y, w, h, color, fill,
+                        mask.buf, (size_t)mask.len)) {
+                    PyErr_SetString(PyExc_ValueError, "blit_batch: invalid primitive or mask");
+                }
+                if (op == 4) {
+                    PyBuffer_Release(&mask);
+                }
+            }
+        } else if (PyTuple_GET_SIZE(row) != 6 && PyTuple_GET_SIZE(row) != 7) {
+            PyErr_SetString(PyExc_ValueError, "blit_batch: expected 6, 7 or 8 fields");
         } else if (PyArg_ParseTuple(row, "OOiiii|i", &buf, &alpha, &x, &y, &w, &h, &opacity)) {
             Py_buffer view, mask;
             if (PyObject_GetBuffer(buf, &view, PyBUF_SIMPLE) == 0) {

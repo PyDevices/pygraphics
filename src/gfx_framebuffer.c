@@ -463,6 +463,10 @@ int gfx_fb_blit_alpha(const gfx_fb_t *fb, const uint8_t *alpha, size_t alpha_len
             if (a == 0) {
                 continue;
             }
+            if (a == 255) {
+                gfx_fb_setpixel(fb, (unsigned)i, (unsigned)j, color);
+                continue;
+            }
             uint32_t d = gfx_fb_getpixel(fb, (unsigned)i, (unsigned)j);
             uint32_t out;
             if (format == GFX_RGB565) {
@@ -691,6 +695,12 @@ static void blend565_rows(const gfx_fb_t *fb, const uint8_t *buf, const uint8_t 
         const uint8_t *mask = alpha ? alpha + k : NULL;
         uint16_t *dst = (uint16_t *)fb->buf + (size_t)j * fb->stride + left;
         int n = right - left;
+        if (!mask && opacity == 255 && gfx_little_endian() &&
+            ((uintptr_t)src - (uintptr_t)dst >= (size_t)n * 2) &&
+            ((uintptr_t)dst - (uintptr_t)src >= (size_t)n * 2)) {
+            memcpy(dst, src, (size_t)n * 2);
+            continue;
+        }
         if (mask && opacity == 255 && !((uintptr_t)src & 1) && gfx_little_endian()) {
             blend565_mask(dst, (const uint16_t *)src, mask, n);
             continue;
@@ -704,6 +714,61 @@ static void blend565_rows(const gfx_fb_t *fb, const uint8_t *buf, const uint8_t 
             /* A source may start at an odd byte in a memoryview. */
             uint32_t s = blend_read(src + 2 * i, GFX_RGB565);
             dst[i] = a == 255 ? (uint16_t)s : blend565(s, dst[i], a);
+        }
+    }
+}
+
+/* With no rotation each row has the same source columns. Trim the
+ * fractional border once using the general sampler's half-pixel centres.
+ * Every surviving u fits in 32 bits (source width <= 32767). */
+static void scale565(const gfx_fb_t *fb, const gfx_blend_plan_t *p, const uint8_t *buf,
+    const uint8_t *alpha, int x, int y, int opacity, int x0, int y0, int x1, int y1) {
+    int64_t start = p->a * (2 * (x0 - x) + 1 - p->bw) + ((int64_t)p->w << 16);
+    int64_t step = 2 * p->a;
+    uint64_t end = (uint64_t)p->w << 17;
+    while (x0 < x1 && (uint64_t)start >= end) {
+        ++x0;
+        start += step;
+    }
+    while (x0 < x1 && (uint64_t)(start + (x1 - x0 - 1) * step) >= end) {
+        --x1;
+    }
+    if (x0 == x1) {
+        return;
+    }
+    int64_t v = p->d * (2 * (y0 - y) + 1 - p->bh) + ((int64_t)p->h << 16);
+    for (int j = y0; j < y1; ++j, v += 2 * p->d) {
+        if ((uint64_t)v >= ((uint64_t)p->h << 17)) {
+            continue;
+        }
+        size_t k = (size_t)(v >> 17) * p->w;
+        const uint8_t *row = buf + 2 * k;
+        uint16_t *dst = (uint16_t *)fb->buf + (size_t)j * fb->stride;
+        uint32_t u = (uint32_t)start;
+        if (!alpha && opacity == 255 && !((uintptr_t)row & 1) && gfx_little_endian()) {
+            const uint16_t *src = (const uint16_t *)row;
+            int i = x0;
+            uint32_t du = (uint32_t)step;
+            /* Each sample is a halfword. Keep their order even if buf
+             * aliases the destination, but share the loop branch. */
+            for (; i + 3 < x1; i += 4, u += 4 * du) {
+                dst[i] = src[u >> 17];
+                dst[i + 1] = src[(u + du) >> 17];
+                dst[i + 2] = src[(u + 2 * du) >> 17];
+                dst[i + 3] = src[(u + 3 * du) >> 17];
+            }
+            for (; i < x1; ++i, u += du) {
+                dst[i] = src[u >> 17];
+            }
+        } else {
+            for (int i = x0; i < x1; ++i, u += (uint32_t)step) {
+                unsigned sx = u >> 17;
+                unsigned a = alpha ? blend_alpha(alpha[k + sx], opacity) : opacity;
+                if (a) {
+                    uint16_t s = blend_read(row + 2 * sx, GFX_RGB565);
+                    dst[i] = a == 255 ? s : blend565(s, dst[i], a);
+                }
+            }
         }
     }
 }
@@ -744,6 +809,10 @@ static int blit_blend(gfx_batch_t *batch, const gfx_fb_t *fb, const uint8_t *buf
     if (plan.fast && format == GFX_RGB565) {
         blend565_rows(fb, buf, alpha, x, y, w, opacity, x0, y0, x1, y1,
             mask_bounds(batch, fb, alpha, w, h));
+        return GFX_BLEND_OK;
+    }
+    if (format == GFX_RGB565 && !plan.b && !plan.c) {
+        scale565(fb, &plan, buf, alpha, x, y, opacity, x0, y0, x1, y1);
         return GFX_BLEND_OK;
     }
     for (int j = y0; j < y1; j++) {

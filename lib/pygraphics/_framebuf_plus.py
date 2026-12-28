@@ -595,20 +595,37 @@ class FrameBuffer(_FrameBuffer):
         return Area(x, y, w, h) if self._areas else None
 
     def blit_batch(self, commands):
-        """Draw untransformed sprites in order, clipping each to the framebuffer.
+        """Draw sprites, shapes and masks in order, clipping each to the framebuffer.
 
-        Pass a list or tuple of (buf, alpha, x, y, w, h) records, each
+        Pass a list or tuple of (buf, alpha, x, y, w, h) sprite records, each
         optionally ending with opacity (0 to 255). A record can also be a list.
-        The buffers follow the same rules as `blit_blend`. No areas are returned.
-        If a record fails, earlier draws remain visible.
+        The buffers follow the same rules as `blit_blend`. An eight-field record
+        (kind, x, y, w, h, color, fill, mask) draws a shape in device pixels:
+        kind 1 is a line to (w, h), 2 a rectangle, 3 a circle of radius w and 4
+        a coverage mask as in `blit_alpha`. Use 0 for an unused integer and None
+        for an unused mask. No areas are returned. If a record fails, earlier
+        draws remain visible.
         """
         if not isinstance(commands, (list, tuple)):
             raise TypeError("blit_batch: expected list or tuple")
         for row in commands:
             if not isinstance(row, (list, tuple)):
                 raise TypeError("blit_batch: expected list or tuple")
+            if len(row) == 8:
+                kind, x, y, w, h, color, fill, mask = row
+                if kind == 1:
+                    self.line(x, y, w, h, color)
+                elif kind == 2:
+                    self.rect(x, y, w, h, color, fill)
+                elif kind == 3:
+                    self.circle(x, y, w, color, fill)
+                elif kind == 4 and 0 <= w <= 32767 and 0 <= h <= 32767:
+                    self.blit_alpha(mask, x, y, w, h, color)
+                else:
+                    raise ValueError("blit_batch: invalid primitive or mask")
+                continue
             if len(row) not in (6, 7):
-                raise ValueError("blit_batch: expected 6 or 7 fields")
+                raise ValueError("blit_batch: expected 6, 7 or 8 fields")
             self.blit_blend(row[0], row[1], row[2], row[3], row[4], row[5],
                             opacity=row[6] if len(row) == 7 else 255)
 

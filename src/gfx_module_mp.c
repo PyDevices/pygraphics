@@ -677,8 +677,21 @@ static mp_obj_t framebuf_blit_batch(mp_obj_t self_in, mp_obj_t commands) {
         size_t n;
         mp_obj_t *row;
         mp_obj_get_array(rows[i], &n, &row);
+        if (n == 8) {
+            int op = mp_obj_get_int(row[0]);
+            mp_buffer_info_t mask = {0};
+            if (op == 4) {
+                mp_get_buffer_raise(row[7], &mask, MP_BUFFER_READ);
+            }
+            if (!gfx_shapes_command(&self->canvas, &self->fb, op, mp_obj_get_int(row[1]),
+                    mp_obj_get_int(row[2]), mp_obj_get_int(row[3]), mp_obj_get_int(row[4]),
+                    mp_obj_get_int(row[5]), mp_obj_get_int(row[6]), mask.buf, mask.len)) {
+                mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: invalid primitive or mask"));
+            }
+            continue;
+        }
         if (n != 6 && n != 7) {
-            mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: expected 6 or 7 fields"));
+            mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: expected 6, 7 or 8 fields"));
         }
         int x = mp_obj_get_int(row[2]), y = mp_obj_get_int(row[3]);
         int w = mp_obj_get_int(row[4]), h = mp_obj_get_int(row[5]);
