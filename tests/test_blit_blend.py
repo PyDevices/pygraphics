@@ -11,6 +11,7 @@ package beside it and checks the two draw the same pixels.
 import math
 import random
 import struct
+import sys
 import unittest
 
 import _env  # noqa: F401
@@ -584,6 +585,48 @@ class TestPureParity(unittest.TestCase):
         self.assertEqual(pygraphics.implementation(), "native_cmod")
         self.assertEqual(self.pure.implementation(), "pygraphics_python")
 
+    def test_unrolled_rgb565_rows_preserve_odd_edges_and_stride(self):
+        _, buf = source(RGB565, 57, 13)
+        for scale in (1.2, 1.5, 720 / 301, 0.9, -1.2):
+            for x in (-4, 1, 2, 60):
+                result = []
+                for mod in (pygraphics, self.pure):
+                    dst = bytearray(b"\x34\x12" * (65 * 21))
+                    fb = mod.FrameBuffer(dst, 61, 21, RGB565, 65)
+                    fb.blit_blend(buf, None, x, -2, 57, 13, scale, 1.5)
+                    result.append(dst)
+                self.assertEqual(*result, (scale, x))
+
+    def test_axis_scaled_rgb565_matches_the_reference(self):
+        for w, h, scale in ((17, 11, 1.2), (31, 19, 720 / 301), (8, 8, 9), (19, 11, 0.9),
+                            (9, 5, -2.25), (11, 8, 0.125), (12, 8, 1.0)):
+            _, buf = source(RGB565, w, h)
+            alpha = bytes((k * 17) % 256 for k in range(w * h))
+            for mask in (None, alpha):
+                for opacity in (255, 187):
+                    for x, y in ((-5, -2), (1, 3)):
+                        result = []
+                        for mod in (pygraphics, self.pure):
+                            dst = bytearray(b"\x34\x12" * (51 * 36))
+                            fb = mod.FrameBuffer(dst, 43, 36, RGB565, 51)
+                            fb.blit_blend(memoryview(b"x" + buf)[1:], mask, x, y, w, h,
+                                          scale, scale, 0, opacity)
+                            result.append(dst)
+                        self.assertEqual(*result, (w, h, scale, mask is None, opacity, x, y))
+
+    def test_opaque_copy_from_the_framebuffer_itself_matches_the_reference(self):
+        # One row whose source overlaps its destination, either side of it.
+        for scale in (1.0, 1.5):
+            for offset in (0, 2, 6):
+                for x in (0, 1, 3, 6):
+                    result = []
+                    for mod in (pygraphics, self.pure):
+                        dst = bytearray(bytes(range(256)) * 3)
+                        fb = mod.FrameBuffer(dst, 24, 16, RGB565)
+                        fb.blit_blend(memoryview(dst)[offset: offset + 24], None, x, 0, 12, 1, scale)
+                        result.append(dst)
+                    self.assertEqual(*result, (scale, offset, x))
+
     def test_random_calls_agree(self):
         rng = random.Random(1234)
         for n in range(400):
@@ -628,6 +671,84 @@ class TestPureParity(unittest.TestCase):
 
 
 class TestBatch(unittest.TestCase):
+    def test_mixed_batch_matches_immediate_drawing(self):
+        mask = bytes([0, 128, 255, 170] * 3)
+        for fmt in FORMATS:
+            _, buf = source(fmt, 4, 3)
+            actual, expected = (FrameBuffer(bytearray(14 * 10 * BPP[fmt]), 10, 10, fmt, 14)
+                                for _ in range(2))
+            actual.blit_batch([(2, -2, 1, 13, 7, 12, 1, None), (buf, mask, 2, 3, 4, 3),
+                               (1, -2, 3, 10, 4, 55, 0, None), (3, 5, 4, 3, 0, 70, 0, None),
+                               (3, 4, 1, 2, 0, 91, 1, None), (2, 0, 0, 7, 6, 88, 0, None),
+                               (4, -1, 2, 4, 3, 211, 0, mask), (buf, None, 5, 4, 4, 3, 127)])
+            expected.rect(-2, 1, 13, 7, 12, True)
+            expected.blit_blend(buf, mask, 2, 3, 4, 3)
+            expected.line(-2, 3, 10, 4, 55)
+            expected.circle(5, 4, 3, 70)
+            expected.circle(4, 1, 2, 91, True)
+            expected.rect(0, 0, 7, 6, 88)
+            expected.blit_alpha(mask, -1, 2, 4, 3, 211)
+            expected.blit_blend(buf, None, 5, 4, 4, 3, opacity=127)
+            self.assertEqual(bytes(actual.buffer), bytes(expected.buffer))
+
+    def test_mixed_batch_rejects_short_or_overflowing_masks_and_unknown_shapes(self):
+        fb = make(RGB565, 4, 4)
+        for op, w in ((4, 2), (4, 65536), (5, 1)):
+            with self.assertRaises(ValueError):
+                fb.blit_batch([(op, 0, 0, w, 65536 if w > 2 else 1, 77, 0, b"x")])
+
+    def test_batch_rejects_every_kind_outside_one_to_four(self):
+        # 4294967298 is 2 + 2**32: a build that truncates the kind would draw a rectangle.
+        for kind in (0, 5, -1, 4294967298, 2 ** 64 + 2, 2 ** 70):
+            fb = make(RGB565, 4, 4)
+            before = bytes(fb.buffer)
+            with self.assertRaises(ValueError, msg=kind):
+                fb.blit_batch([(kind, 0, 0, 3, 3, 77, 1, None)])
+            self.assertEqual(before, bytes(fb.buffer), kind)
+
+    def test_batch_reads_the_mask_after_converting_every_field(self):
+        # MicroPython reads a list record in place, so a field's __int__ can swap the
+        # mask. The mask must be taken after every integer, as a 6-field record does.
+        if sys.implementation.name != "micropython" or pygraphics.implementation() == "pygraphics_python":
+            self.skipTest("only the MicroPython native module reads a record in place")
+
+        class Swaps:
+            def __init__(self, row, mask, value):
+                self.row, self.mask, self.value = row, mask, value
+
+            def __int__(self):
+                self.row[7] = self.mask
+                return self.value
+
+        full = bytes([255]) * 4
+        for field in range(1, 7):
+            row = [4, 0, 0, 2, 2, 77, 0, bytes(4)]
+            row[field] = Swaps(row, full, row[field])
+            fb, expected = make(RGB565, 4, 4), make(RGB565, 4, 4)
+            fb.blit_batch([row])
+            expected.blit_alpha(full, 0, 0, 2, 2, 77)
+            self.assertEqual(bytes(expected.buffer), bytes(fb.buffer), field)
+
+    def test_batch_mask_may_be_empty_when_nothing_is_drawn(self):
+        for fmt in FORMATS:
+            for mask in (bytearray(), b"", memoryview(bytearray())):
+                for w, h in ((0, 0), (0, 3), (3, 0)):
+                    fb = make(fmt, 4, 4)
+                    before = bytes(fb.buffer)
+                    fb.blit_batch([(4, 1, 1, w, h, 77, 0, mask)])
+                    self.assertEqual(before, bytes(fb.buffer), (fmt, w, h))
+        with self.assertRaises(ValueError):
+            make(RGB565, 4, 4).blit_batch([(4, 0, 0, 1, 1, 77, 0, bytearray())])
+
+    def test_batch_mask_accepts_the_sizes_blit_alpha_accepts(self):
+        for fmt in FORMATS:
+            for x, y, w, h in ((-32760, 1, 32768, 1), (1, -32760, 1, 32768), (0, 0, 40000, 0)):
+                mask = bytes([200]) * (w * h)
+                actual, expected = make(fmt, 6, 4), make(fmt, 6, 4)
+                actual.blit_batch([(4, x, y, w, h, 99, 0, mask)])
+                expected.blit_alpha(mask, x, y, w, h, 99)
+                self.assertEqual(bytes(expected.buffer), bytes(actual.buffer), (fmt, x, y, w, h))
+
     def test_order_clipping_stride_and_opacity(self):
         for fmt in FORMATS:
             _, buf = source(fmt, 4, 3)

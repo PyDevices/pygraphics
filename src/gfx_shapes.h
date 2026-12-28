@@ -24,6 +24,10 @@ void gfx_clipped_canvas_init(gfx_clipped_canvas_t *cc, const gfx_canvas_t *paren
  * their old value, as FrameBuffer.scroll does. */
 void gfx_shapes_scroll_region(const gfx_canvas_t *canvas, const gfx_area_t *clip, int xstep, int ystep);
 
+/* One device-space primitive in an ordered sprite batch. */
+int gfx_shapes_command(const gfx_canvas_t *canvas, const gfx_fb_t *fb, int op, int x, int y,
+    int w, int h, int color, int fill, const uint8_t *mask, size_t len);
+
 gfx_area_t gfx_shapes_pixel(const gfx_canvas_t *canvas, int x, int y, int c);
 gfx_area_t gfx_shapes_hline(const gfx_canvas_t *canvas, int x, int y, int w, int c);
 gfx_area_t gfx_shapes_vline(const gfx_canvas_t *canvas, int x, int y, int h, int c);

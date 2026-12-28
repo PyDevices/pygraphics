@@ -499,12 +499,16 @@ class FrameBuffer:
         """
 
     def blit_batch(self, commands: list | tuple, /) -> None:
-        """Draw untransformed sprites in order, clipping each to the framebuffer.
+        """Draw sprites, shapes and masks in order, clipping each to the framebuffer.
 
-        Pass a list or tuple of (buf, alpha, x, y, w, h) records, each
+        Pass a list or tuple of (buf, alpha, x, y, w, h) sprite records, each
         optionally ending with opacity (0 to 255). A record can also be a list.
-        The buffers follow the same rules as `blit_blend`. No areas are returned.
-        If a record fails, earlier draws remain visible.
+        The buffers follow the same rules as `blit_blend`. An eight-field record
+        (kind, x, y, w, h, color, fill, mask) draws a shape in device pixels:
+        kind 1 is a line to (w, h), 2 a rectangle, 3 a circle of radius w and 4
+        a coverage mask as in `blit_alpha`. Use 0 for an unused integer and None
+        for an unused mask. No areas are returned. If a record fails, earlier
+        draws remain visible.
         """
         ...
 

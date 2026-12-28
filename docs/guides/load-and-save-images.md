@@ -184,9 +184,16 @@ To draw many sprites at once, give `fb.blit_batch` a list of
 `(buf, alpha, x, y, w, h)` records, each with an optional `opacity` on the end.
 It draws them in order, clipped to the framebuffer, as if you had called
 `blit_blend` for each, but with one call into the compiled module. It returns
-nothing, and if a record is bad the draws before it stay visible. Sprites that
-share an alpha buffer are cheaper still: the compiled module works out where
-each row of a small alpha buffer is empty once and skips those pixels.
+nothing, and if a record is bad the draws before it stay visible.
+
+A record with eight fields, `(kind, x, y, w, h, color, fill, mask)`, draws a
+shape or a glyph mask between the sprites, in the same order: kind `1` is a
+line from `(x, y)` to `(w, h)`, `2` a rectangle, `3` a circle of radius `w`,
+and `4` a coverage mask drawn like `blit_alpha`. Pass `0` for fields a kind
+doesn't use, and `None` for `mask` unless the kind is `4`.
+
+Sprites that share an alpha buffer are cheaper still: the compiled module works
+out where each row of a small alpha buffer is empty once and skips those pixels.
 
 ## Turn a picture into Python source
 

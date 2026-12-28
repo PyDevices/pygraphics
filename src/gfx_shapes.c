@@ -118,6 +118,31 @@ void gfx_shapes_scroll_region(const gfx_canvas_t *canvas, const gfx_area_t *clip
     }
 }
 
+int gfx_shapes_command(const gfx_canvas_t *canvas, const gfx_fb_t *fb, int op, int x, int y,
+    int w, int h, int color, int fill, const uint8_t *mask, size_t len) {
+    switch (op) {
+        case 1:
+            gfx_shapes_line(canvas, x, y, w, h, color);
+            break;
+        case 2:
+            gfx_shapes_rect(canvas, x, y, w, h, color, fill);
+            break;
+        case 3:
+            gfx_shapes_circle(canvas, x, y, w, color, fill);
+            break;
+        case 4:
+            /* An empty mask may be NULL (bytearray() on MicroPython). The length
+             * is gfx_fb_blit_alpha's to check, as for blit_alpha. */
+            if (w < 0 || h < 0 || (!mask && w > 0 && h > 0) || x > INT_MAX - w || y > INT_MAX - h) {
+                return 0;
+            }
+            return gfx_fb_blit_alpha(fb, mask, len, x, y, w, h, color) == GFX_ALPHA_OK;
+        default:
+            return 0;
+    }
+    return 1;
+}
+
 gfx_area_t gfx_shapes_pixel(const gfx_canvas_t *canvas, int x, int y, int c) {
     canvas->pixel(canvas->ctx, x, y, c, 1);
     return gfx_area_from_rect(x, y, 1, 1);
