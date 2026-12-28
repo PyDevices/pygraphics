@@ -1,3 +1,7 @@
+## v0.4.0 (2026-12-28)
+
+- CI: a Release pull request runs the release check, not the full suite (#146)
+
 ## v0.3.1rc7 (2026-12-25)
 
 - pygraphics: scale_buffer resizes a pixel buffer by nearest pixel (#144)
