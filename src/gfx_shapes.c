@@ -180,6 +180,35 @@ gfx_area_t gfx_shapes_fill(const gfx_canvas_t *canvas, int c) {
     return gfx_area_from_rect(0, 0, canvas->width, canvas->height);
 }
 
+/* 64-bit multiply and divide by shifts and adds. A native module links no
+ * libgcc, so a 64-bit * or / would not link for some targets. */
+static uint64_t mul_u32(uint32_t a, uint32_t b) {
+    uint64_t wide = a;
+    uint64_t out = 0;
+    while (b) {
+        out += wide & (0 - (uint64_t)(b & 1));
+        wide <<= 1;
+        b >>= 1;
+    }
+    return out;
+}
+
+static uint64_t divmod_u64(uint64_t n, uint64_t d, uint64_t *rest) {
+    uint64_t q = 0;
+    uint64_t r = 0;
+    for (int i = 0; i < 64; i++) {
+        r = (r << 1) | (n >> 63);
+        n <<= 1;
+        q <<= 1;
+        if (r >= d) {
+            r -= d;
+            q |= 1;
+        }
+    }
+    *rest = r;
+    return q;
+}
+
 /* A span of n pixels from an int64 length, held to what the area type can say. */
 static int span_pixels(int64_t n) {
     return n > INT_MAX ? INT_MAX : (int)n;
@@ -254,24 +283,24 @@ gfx_area_t gfx_shapes_line(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1
 
     /* After skip steps the error is dx / 2 - skip * dy, plus dx for each time
      * it went below zero. skip * dy stays under 2^64, so it is unsigned. */
-    int64_t ystep = y0 < y1 ? 1 : -1;
-    int64_t err = dx / 2;
+    bool down = y0 < y1;
+    int64_t err = dx >> 1;
     if (skip) {
-        uint64_t spent = (uint64_t)skip * (uint64_t)dy;
+        uint64_t spent = mul_u32((uint32_t)skip, (uint32_t)dy);
         uint64_t have = (uint64_t)err;
         if (spent <= have) {
             err = (int64_t)(have - spent);
         } else {
             uint64_t short_by = spent - have;
-            uint64_t turns = short_by / (uint64_t)dx;
-            uint64_t rest = short_by % (uint64_t)dx;
+            uint64_t rest;
+            uint64_t turns = divmod_u64(short_by, (uint64_t)dx, &rest);
             if (rest) {
                 turns++;
                 err = dx - (int64_t)rest;
             } else {
                 err = 0;
             }
-            y0 += ystep * (int64_t)turns;
+            y0 += down ? (int64_t)turns : -(int64_t)turns;
         }
         x0 += skip;
     }
@@ -284,7 +313,7 @@ gfx_area_t gfx_shapes_line(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1
         }
         err -= dy;
         if (err < 0) {
-            y0 += ystep;
+            y0 += down ? 1 : -1;
             err += dx;
         }
     }
