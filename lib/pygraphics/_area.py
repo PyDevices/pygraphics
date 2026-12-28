@@ -270,3 +270,19 @@ class Area:
 def _result(canvas, area):
     """Return ``area``, or ``None`` when ``canvas`` is a `FrameBuffer` made with ``areas=False``."""
     return area if getattr(canvas, "_areas", True) else None
+
+
+_EDGE = 1 << 28
+
+
+def _line_area(x0, y0, x1, y1):
+    """The area of a line's bounding box, its edges held to +-2**28.
+
+    A canvas is far smaller, so the area still covers every pixel drawn, and
+    its fields fit a small int on a 31-bit port. The compiled module does the same.
+    """
+    left = max(-_EDGE, min(min(x0, x1), _EDGE))
+    top = max(-_EDGE, min(min(y0, y1), _EDGE))
+    right = max(-_EDGE, min(max(x0, x1), _EDGE))
+    bottom = max(-_EDGE, min(max(y0, y1), _EDGE))
+    return Area(left, top, right - left + 1, bottom - top + 1)

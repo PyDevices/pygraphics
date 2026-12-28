@@ -15,6 +15,11 @@ import os
 import sys
 import unittest
 
+try:
+    import subprocess
+except ImportError:  # MicroPython
+    subprocess = None
+
 import _env  # noqa: F401
 import pygraphics
 from pygraphics import GS8, Area, ClippedCanvas, FrameBuffer
@@ -23,6 +28,8 @@ W, H = 40, 30
 TOP = 2**31 - 1
 BOTTOM = -(2**31)
 SECONDS = 20
+LAST_AREA = [None]
+EDGE = 1 << 28
 HOW = ("line", "blit_batch", "clipped")
 
 # (x0, y0, x1, y1, whether the line crosses the canvas).
@@ -113,13 +120,25 @@ def near(case, pixels):
 
 def draw(case, how):
     fb = FrameBuffer(bytearray(W * H), W, H, GS8)
+    area = None
     if how == "blit_batch":
         fb.blit_batch([(1, case[0], case[1], case[2], case[3], 255, 0, None)])
     elif how == "clipped":
-        ClippedCanvas(fb, Area(0, 0, W, H)).line(*case, 255)
+        area = ClippedCanvas(fb, Area(0, 0, W, H)).line(*case, 255)
     else:
-        fb.line(*case, 255)
+        area = fb.line(*case, 255)
+    LAST_AREA[0] = area
     return {(i % W, i // W) for i, v in enumerate(fb.buffer) if v}
+
+
+def covers(pixels):
+    """The area the last draw returned (if it returned one) lies within +-2**28 and holds every pixel drawn."""
+    area = LAST_AREA[0]
+    if area is None:
+        return True
+    if area.w < 1 or area.h < 1 or abs(area.x) > EDGE or abs(area.y) > EDGE or area.x + area.w > EDGE + 1 or area.y + area.h > EDGE + 1:
+        return False
+    return all(area.x <= x < area.x + area.w and area.y <= y < area.y + area.h for x, y in pixels)
 
 
 def child():
@@ -127,13 +146,18 @@ def child():
     bad = []
     for case in ORDINARY:
         for how in HOW:
-            if draw(case, how) != walk(*case, clipped=how == "clipped"):
+            got = draw(case, how)
+            if got != walk(*case, clipped=how == "clipped"):
                 bad.append("%s %r drew other pixels than a plain walk" % (how, case))
+            elif not covers(got):
+                bad.append("%s %r returned an area that misses a pixel it drew" % (how, case))
     for *case, crosses in EXTREMES:
         for how in HOW:
             got = draw(tuple(case), how)
             if bool(got) != crosses:
                 bad.append("%s %r drew %d pixels" % (how, tuple(case), len(got)))
+            elif not covers(got):
+                bad.append("%s %r returned an area that misses a pixel it drew, or is out of range" % (how, tuple(case)))
             elif not near(case, got):
                 bad.append("%s %r drew pixels off the line" % (how, tuple(case)))
     for line in bad:
@@ -146,13 +170,20 @@ class TestLineExtremes(unittest.TestCase):
     def test_extreme_and_ordinary_lines_draw_the_walk_and_return(self):
         if sys.implementation.name == "micropython" and python_package():
             self.skipTest("the pure package draws lines with MicroPython's own framebuf there")
-        if not hasattr(os, "system") or not getattr(sys, "executable", ""):
-            self.skipTest("needs os.system and sys.executable to run the child under timeout")
         # The child's sys.path starts at tests/, so name the repo root for an in-place native build.
         root = _env._TESTS[: _env._TESTS.rfind("/")]
         here = __file__.replace("\\", "/")
-        status = os.system('PYTHONPATH="%s" timeout %d "%s" "%s" --child' % (root, SECONDS, sys.executable, here))
-        self.assertEqual(status, 0, "a line hung, died or drew other pixels; see the child's output above")
+        if subprocess is not None:
+            env = dict(os.environ, PYTHONPATH=root)
+            try:
+                status = subprocess.run([sys.executable, here, "--child"], env=env, timeout=SECONDS).returncode
+            except subprocess.TimeoutExpired:
+                self.fail("a line did not return in %d seconds" % SECONDS)
+        elif hasattr(os, "system") and getattr(sys, "executable", ""):
+            status = os.system('PYTHONPATH="%s" timeout %d "%s" "%s" --child' % (root, SECONDS, sys.executable, here))
+        else:
+            self.skipTest("needs subprocess, or os.system and sys.executable")
+        self.assertEqual(status, 0, "a line died or drew other pixels; see the child's output above")
 
 
 if __name__ == "__main__":

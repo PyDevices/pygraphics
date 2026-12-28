@@ -209,9 +209,12 @@ static uint64_t divmod_u64(uint64_t n, uint64_t d, uint64_t *rest) {
     return q;
 }
 
-/* A span of n pixels from an int64 length, held to what the area type can say. */
-static int span_pixels(int64_t n) {
-    return n > INT_MAX ? INT_MAX : (int)n;
+/* An edge of the area a far-off line returns, held to +-2^28, so w stays under 2^30. A canvas is far
+ * smaller, so the area still covers every pixel drawn, and x + w can't overflow
+ * in the area helpers or the small ints of a 31-bit port. */
+#define AREA_EDGE_MAX (1 << 28)
+static int area_edge(int v) {
+    return v > AREA_EDGE_MAX ? AREA_EDGE_MAX : (v < -AREA_EDGE_MAX ? -AREA_EDGE_MAX : v);
 }
 
 /* The line for an endpoint far off the canvas. It runs in 64 bits and only over
@@ -228,8 +231,9 @@ static gfx_area_t line_wide(const gfx_canvas_t *canvas, int ox0, int oy0, int ox
     int y_min = MIN(oy0, oy1);
     int x_max = MAX(ox0, ox1);
     int y_max = MAX(oy0, oy1);
-    gfx_area_t area = gfx_area_from_rect(x_min, y_min,
-        span_pixels((int64_t)x_max - x_min + 1), span_pixels((int64_t)y_max - y_min + 1));
+    int ax = area_edge(x_min);
+    int ay = area_edge(y_min);
+    gfx_area_t area = gfx_area_from_rect(ax, ay, area_edge(x_max) - ax + 1, area_edge(y_max) - ay + 1);
 
     if (ox0 == ox1) {
         int top = MAX(y_min, 0);
