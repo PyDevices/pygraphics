@@ -192,9 +192,8 @@ line from `(x, y)` to `(w, h)`, `2` a rectangle, `3` a circle of radius `w`,
 and `4` a coverage mask drawn like `blit_alpha`. Pass `0` for fields a kind
 doesn't use, and `None` for `mask` unless the kind is `4`.
 
-Sprites that
-share an alpha buffer are cheaper still: the compiled module works out where
-each row of a small alpha buffer is empty once and skips those pixels.
+Sprites that share an alpha buffer are cheaper still: the compiled module works
+out where each row of a small alpha buffer is empty once and skips those pixels.
 
 ## Turn a picture into Python source
 

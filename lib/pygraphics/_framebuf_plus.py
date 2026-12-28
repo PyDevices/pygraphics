@@ -619,7 +619,7 @@ class FrameBuffer(_FrameBuffer):
                     self.rect(x, y, w, h, color, fill)
                 elif kind == 3:
                     self.circle(x, y, w, color, fill)
-                elif kind == 4 and 0 <= w <= 32767 and 0 <= h <= 32767:
+                elif kind == 4:
                     self.blit_alpha(mask, x, y, w, h, color)
                 else:
                     raise ValueError("blit_batch: invalid primitive or mask")

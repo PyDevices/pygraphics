@@ -11,6 +11,7 @@ package beside it and checks the two draw the same pixels.
 import math
 import random
 import struct
+import sys
 import unittest
 
 import _env  # noqa: F401
@@ -695,6 +696,58 @@ class TestBatch(unittest.TestCase):
         for op, w in ((4, 2), (4, 65536), (5, 1)):
             with self.assertRaises(ValueError):
                 fb.blit_batch([(op, 0, 0, w, 65536 if w > 2 else 1, 77, 0, b"x")])
+
+    def test_batch_rejects_every_kind_outside_one_to_four(self):
+        # 4294967298 is 2 + 2**32: a build that truncates the kind would draw a rectangle.
+        for kind in (0, 5, -1, 4294967298, 2 ** 64 + 2, 2 ** 70):
+            fb = make(RGB565, 4, 4)
+            before = bytes(fb.buffer)
+            with self.assertRaises(ValueError, msg=kind):
+                fb.blit_batch([(kind, 0, 0, 3, 3, 77, 1, None)])
+            self.assertEqual(before, bytes(fb.buffer), kind)
+
+    def test_batch_reads_the_mask_after_converting_every_field(self):
+        # MicroPython reads a list record in place, so a field's __int__ can swap the
+        # mask. The mask must be taken after every integer, as a 6-field record does.
+        if sys.implementation.name != "micropython" or pygraphics.implementation() == "pygraphics_python":
+            self.skipTest("only the MicroPython native module reads a record in place")
+
+        class Swaps:
+            def __init__(self, row, mask, value):
+                self.row, self.mask, self.value = row, mask, value
+
+            def __int__(self):
+                self.row[7] = self.mask
+                return self.value
+
+        full = bytes([255]) * 4
+        for field in range(1, 7):
+            row = [4, 0, 0, 2, 2, 77, 0, bytes(4)]
+            row[field] = Swaps(row, full, row[field])
+            fb, expected = make(RGB565, 4, 4), make(RGB565, 4, 4)
+            fb.blit_batch([row])
+            expected.blit_alpha(full, 0, 0, 2, 2, 77)
+            self.assertEqual(bytes(expected.buffer), bytes(fb.buffer), field)
+
+    def test_batch_mask_may_be_empty_when_nothing_is_drawn(self):
+        for fmt in FORMATS:
+            for mask in (bytearray(), b"", memoryview(bytearray())):
+                for w, h in ((0, 0), (0, 3), (3, 0)):
+                    fb = make(fmt, 4, 4)
+                    before = bytes(fb.buffer)
+                    fb.blit_batch([(4, 1, 1, w, h, 77, 0, mask)])
+                    self.assertEqual(before, bytes(fb.buffer), (fmt, w, h))
+        with self.assertRaises(ValueError):
+            make(RGB565, 4, 4).blit_batch([(4, 0, 0, 1, 1, 77, 0, bytearray())])
+
+    def test_batch_mask_accepts_the_sizes_blit_alpha_accepts(self):
+        for fmt in FORMATS:
+            for x, y, w, h in ((-32760, 1, 32768, 1), (1, -32760, 1, 32768), (0, 0, 40000, 0)):
+                mask = bytes([200]) * (w * h)
+                actual, expected = make(fmt, 6, 4), make(fmt, 6, 4)
+                actual.blit_batch([(4, x, y, w, h, 99, 0, mask)])
+                expected.blit_alpha(mask, x, y, w, h, 99)
+                self.assertEqual(bytes(expected.buffer), bytes(actual.buffer), (fmt, x, y, w, h))
 
     def test_order_clipping_stride_and_opacity(self):
         for fmt in FORMATS:

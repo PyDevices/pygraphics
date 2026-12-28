@@ -678,14 +678,28 @@ static mp_obj_t framebuf_blit_batch(mp_obj_t self_in, mp_obj_t commands) {
         mp_obj_t *row;
         mp_obj_get_array(rows[i], &n, &row);
         if (n == 8) {
-            int op = mp_obj_get_int(row[0]);
+            /* Compare the kind as an object: mp_obj_get_int truncates on a native
+             * module, so 4294967298 would otherwise wrap to 2. */
+            int op = 0;
+            for (int k = 1; k <= 4; ++k) {
+                if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_EQUAL, row[0], mp_obj_new_int(k)))) {
+                    op = k;
+                    break;
+                }
+            }
+            if (op == 0) {
+                mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: invalid primitive or mask"));
+            }
+            int x = mp_obj_get_int(row[1]), y = mp_obj_get_int(row[2]);
+            int w = mp_obj_get_int(row[3]), h = mp_obj_get_int(row[4]);
+            int color = mp_obj_get_int(row[5]), fill = mp_obj_get_int(row[6]);
+            /* Buffers last: an __int__ above could have resized the mask. */
             mp_buffer_info_t mask = {0};
             if (op == 4) {
                 mp_get_buffer_raise(row[7], &mask, MP_BUFFER_READ);
             }
-            if (!gfx_shapes_command(&self->canvas, &self->fb, op, mp_obj_get_int(row[1]),
-                    mp_obj_get_int(row[2]), mp_obj_get_int(row[3]), mp_obj_get_int(row[4]),
-                    mp_obj_get_int(row[5]), mp_obj_get_int(row[6]), mask.buf, mask.len)) {
+            if (!gfx_shapes_command(&self->canvas, &self->fb, op, x, y, w, h, color, fill,
+                    mask.buf, mask.len)) {
                 mp_raise_ValueError(MP_ERROR_TEXT("blit_batch: invalid primitive or mask"));
             }
             continue;

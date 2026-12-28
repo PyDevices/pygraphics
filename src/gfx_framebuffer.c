@@ -434,7 +434,7 @@ int gfx_fb_blit_alpha(const gfx_fb_t *fb, const uint8_t *alpha, size_t alpha_len
     if (w < 0 || h < 0) {
         return GFX_ALPHA_BAD_SIZE;
     }
-    if (alpha_len < (size_t)w * (size_t)h) {
+    if (w > 0 && alpha_len / (size_t)w < (size_t)h) {
         return GFX_ALPHA_SHORT_BUFFER;
     }
     int x0 = x < 0 ? 0 : x;

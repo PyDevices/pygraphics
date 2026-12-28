@@ -131,8 +131,9 @@ int gfx_shapes_command(const gfx_canvas_t *canvas, const gfx_fb_t *fb, int op, i
             gfx_shapes_circle(canvas, x, y, w, color, fill);
             break;
         case 4:
-            if (!mask || w < 0 || h < 0 || w > 32767 || h > 32767 ||
-                x > INT_MAX - w || y > INT_MAX - h) {
+            /* An empty mask may be NULL (bytearray() on MicroPython). The length
+             * is gfx_fb_blit_alpha's to check, as for blit_alpha. */
+            if (w < 0 || h < 0 || (!mask && w > 0 && h > 0) || x > INT_MAX - w || y > INT_MAX - h) {
                 return 0;
             }
             return gfx_fb_blit_alpha(fb, mask, len, x, y, w, h, color) == GFX_ALPHA_OK;

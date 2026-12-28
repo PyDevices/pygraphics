@@ -1355,16 +1355,24 @@ static PyObject *framebuffer_blit_batch(GfxFrameBufferObject *self, PyObject *co
         int x, y, w, h, opacity = 255;
         int rc = GFX_BLEND_OK;
         if (PyTuple_GET_SIZE(row) == 8) {
-            int op, color, fill;
+            int color, fill, overflow = 0;
+            PyObject *kind;
             Py_buffer mask = {0};
-            if (PyArg_ParseTuple(row, "iiiiiiiO", &op, &x, &y, &w, &h, &color, &fill, &alpha)
-                && (op != 4 || PyObject_GetBuffer(alpha, &mask, PyBUF_SIMPLE) == 0)) {
-                if (!gfx_shapes_command(&self->canvas, &self->fb, op, x, y, w, h, color, fill,
-                        mask.buf, (size_t)mask.len)) {
+            long op = 0;
+            if (PyArg_ParseTuple(row, "OiiiiiiO", &kind, &x, &y, &w, &h, &color, &fill, &alpha)) {
+                op = PyLong_AsLongAndOverflow(kind, &overflow);
+                if (op == -1 && PyErr_Occurred()) {
+                    /* not an integer: the TypeError stands */
+                } else if (overflow || op < 1 || op > 4) {
                     PyErr_SetString(PyExc_ValueError, "blit_batch: invalid primitive or mask");
-                }
-                if (op == 4) {
-                    PyBuffer_Release(&mask);
+                } else if (op != 4 || PyObject_GetBuffer(alpha, &mask, PyBUF_SIMPLE) == 0) {
+                    if (!gfx_shapes_command(&self->canvas, &self->fb, (int)op, x, y, w, h, color,
+                            fill, mask.buf, (size_t)mask.len)) {
+                        PyErr_SetString(PyExc_ValueError, "blit_batch: invalid primitive or mask");
+                    }
+                    if (op == 4) {
+                        PyBuffer_Release(&mask);
+                    }
                 }
             }
         } else if (PyTuple_GET_SIZE(row) != 6 && PyTuple_GET_SIZE(row) != 7) {
