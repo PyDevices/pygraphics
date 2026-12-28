@@ -180,32 +180,61 @@ gfx_area_t gfx_shapes_fill(const gfx_canvas_t *canvas, int c) {
     return gfx_area_from_rect(0, 0, canvas->width, canvas->height);
 }
 
+/* A span of n pixels from an int64 length, held to what the area type can say. */
+static int span_pixels(int64_t n) {
+    return n > INT_MAX ? INT_MAX : (int)n;
+}
+
+/* The line runs in 64 bits and only over the canvas, so an endpoint at INT_MAX
+ * or INT_MIN can't overflow and a line far off the canvas costs no more than
+ * one across it. The pixels drawn are the ones a walk from the first endpoint
+ * would reach: the walk skips ahead to the canvas edge with the error term it
+ * would have had there. */
 gfx_area_t gfx_shapes_line(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1, int oy1, int col) {
-    int x0 = ox0;
-    int y0 = oy0;
-    int x1 = ox1;
-    int y1 = oy1;
+    int64_t x0 = ox0;
+    int64_t y0 = oy0;
+    int64_t x1 = ox1;
+    int64_t y1 = oy1;
+    int x_min = MIN(ox0, ox1);
+    int y_min = MIN(oy0, oy1);
+    int x_max = MAX(ox0, ox1);
+    int y_max = MAX(oy0, oy1);
+    gfx_area_t area = gfx_area_from_rect(x_min, y_min,
+        span_pixels((int64_t)x_max - x_min + 1), span_pixels((int64_t)y_max - y_min + 1));
 
-    if (x0 == x1) {
-        int y = y0 < y1 ? y0 : y1;
-        return gfx_shapes_vline(canvas, x0, y, abs(y1 - y0) + 1, col);
+    if (ox0 == ox1) {
+        int top = MAX(y_min, 0);
+        int bottom = MIN(y_max, canvas->height - 1);
+        if (ox0 >= 0 && ox0 < canvas->width && top <= bottom) {
+            canvas->vline(canvas->ctx, ox0, top, bottom - top + 1, col);
+        }
+        return area;
     }
-    if (y0 == y1) {
-        int x = x0 < x1 ? x0 : x1;
-        return gfx_shapes_hline(canvas, x, y0, abs(x1 - x0) + 1, col);
+    if (oy0 == oy1) {
+        int left = MAX(x_min, 0);
+        int right = MIN(x_max, canvas->width - 1);
+        if (oy0 >= 0 && oy0 < canvas->height && left <= right) {
+            canvas->hline(canvas->ctx, left, oy0, right - left + 1, col);
+        }
+        return area;
     }
 
-    bool steep = abs(y1 - y0) > abs(x1 - x0);
+    int64_t dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    int64_t dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    bool steep = dy > dx;
     if (steep) {
-        int t = x0;
+        int64_t t = x0;
         x0 = y0;
         y0 = t;
         t = x1;
         x1 = y1;
         y1 = t;
+        t = dx;
+        dx = dy;
+        dy = t;
     }
     if (x0 > x1) {
-        int t = x0;
+        int64_t t = x0;
         x0 = x1;
         x1 = t;
         t = y0;
@@ -213,29 +242,53 @@ gfx_area_t gfx_shapes_line(const gfx_canvas_t *canvas, int ox0, int oy0, int ox1
         y1 = t;
     }
 
-    int dx = x1 - x0;
-    int dy = abs(y1 - y0);
-    int err = dx / 2;
-    int ystep = y0 < y1 ? 1 : -1;
-    while (x0 <= x1) {
-        if (steep) {
-            gfx_shapes_pixel(canvas, y0, x0, col);
+    /* The walk's first step on the canvas, and its last. */
+    int64_t limit = steep ? canvas->height : canvas->width;
+    if (x1 < 0 || x0 >= limit) {
+        return area;
+    }
+    int64_t skip = x0 < 0 ? -x0 : 0;
+    if (x1 >= limit) {
+        x1 = limit - 1;
+    }
+
+    /* After skip steps the error is dx / 2 - skip * dy, plus dx for each time
+     * it went below zero. skip * dy stays under 2^64, so it is unsigned. */
+    int64_t ystep = y0 < y1 ? 1 : -1;
+    int64_t err = dx / 2;
+    if (skip) {
+        uint64_t spent = (uint64_t)skip * (uint64_t)dy;
+        uint64_t have = (uint64_t)err;
+        if (spent <= have) {
+            err = (int64_t)(have - spent);
         } else {
-            gfx_shapes_pixel(canvas, x0, y0, col);
+            uint64_t short_by = spent - have;
+            uint64_t turns = short_by / (uint64_t)dx;
+            uint64_t rest = short_by % (uint64_t)dx;
+            if (rest) {
+                turns++;
+                err = dx - (int64_t)rest;
+            } else {
+                err = 0;
+            }
+            y0 += ystep * (int64_t)turns;
+        }
+        x0 += skip;
+    }
+
+    for (; x0 <= x1; x0++) {
+        if (steep) {
+            gfx_shapes_pixel(canvas, (int)y0, (int)x0, col);
+        } else {
+            gfx_shapes_pixel(canvas, (int)x0, (int)y0, col);
         }
         err -= dy;
         if (err < 0) {
             y0 += ystep;
             err += dx;
         }
-        x0 += 1;
     }
-
-    int x_min = MIN(ox0, ox1);
-    int y_min = MIN(oy0, oy1);
-    int x_max = MAX(ox0, ox1);
-    int y_max = MAX(oy0, oy1);
-    return gfx_area_from_rect(x_min, y_min, x_max - x_min + 1, y_max - y_min + 1);
+    return area;
 }
 
 static void draw_ellipse_points(const gfx_canvas_t *canvas, int cx, int cy, int x, int y, int col, int mask) {
