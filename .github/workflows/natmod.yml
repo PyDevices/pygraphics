@@ -31,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       release-ref:
-        description: Exact vX.Y.Z tag whose release gets the files (empty builds only)
+        description: Select this same tag in Run workflow to attach files. Leave empty to build only.
         required: false
         type: string
 
@@ -39,8 +39,7 @@ permissions:
   contents: read
 
 env:
-  # The tag of a release, so its files are built from the source it names.
-  SOURCE_REF: ${{ github.event.release.tag_name || inputs.release-ref || github.sha }}
+  SOURCE_REF: ${{ ((github.event.release.tag_name || inputs.release-ref) != '' && github.ref) || github.sha }}
   # mpy_ld's output follows Python's set order, so armv6m is byte for byte the
   # same from one build to the next only with hashing seeded.
   PYTHONHASHSEED: '0'
@@ -53,6 +52,15 @@ jobs:
       micropython: ${{ steps.read.outputs.micropython }}
       omnipython-builds: ${{ steps.read.outputs.omnipython-builds }}
     steps:
+      - name: Match the dispatch ref to the requested release tag
+        if: github.event_name == 'workflow_dispatch' && inputs.release-ref != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release-ref }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
+            echo "::error::Select the requested release tag in Run workflow and enter the same tag in the input."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_REF }}
