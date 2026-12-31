@@ -50,7 +50,7 @@ jobs:
     outputs:
       archs: ${{ steps.read.outputs.archs }}
       micropython: ${{ steps.read.outputs.micropython }}
-      omnipython-builds: ${{ steps.read.outputs.omnipython-builds }}
+      micropython-natmod: ${{ steps.read.outputs.micropython-natmod }}
     steps:
       - name: Match the dispatch ref to the requested release tag
         if: github.event_name == 'workflow_dispatch' && inputs.release-ref != ''
@@ -71,7 +71,7 @@ jobs:
             # Older release tags build with their own kit and MicroPython tag.
             echo "micropython=$(jq -r '.native_release.micropython' package.json)" >> "$GITHUB_OUTPUT"
           else
-            for dependency in micropython omnipython-builds; do
+            for dependency in micropython micropython-natmod; do
               commit=$(awk -v name="$dependency" '$1 == name { print $3 }' DEPENDENCIES.lock)
               [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit for $dependency"; exit 1; }
               echo "$dependency=$commit" >> "$GITHUB_OUTPUT"
@@ -98,11 +98,11 @@ jobs:
           ref: ${{ needs.plan.outputs.micropython }}
           path: micropython
       - uses: actions/checkout@v7
-        if: needs.plan.outputs.omnipython-builds != ''
+        if: needs.plan.outputs.micropython-natmod != ''
         with:
-          repository: PyDevices/omnipython-builds
-          ref: ${{ needs.plan.outputs.omnipython-builds }}
-          path: omnipython-builds
+          repository: PyDevices/micropython-natmod
+          ref: ${{ needs.plan.outputs.micropython-natmod }}
+          path: micropython-natmod
           sparse-checkout: natmod
       - uses: actions/setup-python@v7
         with:
@@ -137,13 +137,13 @@ jobs:
       # One job at a time: the Makefile's build folder is made by the first rule that needs it.
       - name: Build natmod for ${{ matrix.arch }}
         run: |
-          if [[ -f omnipython-builds/natmod/evidence.py ]]; then
+          if [[ -f micropython-natmod/natmod/evidence.py ]]; then
             make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
-              NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }} \
+              NATMOD_DIR="$GITHUB_WORKSPACE/micropython-natmod/natmod" ARCH=${{ matrix.arch }} \
               natmod-evidence NATMOD_ASSET="$GITHUB_WORKSPACE/out/pygraphics-${{ matrix.arch }}.mpy"
           else
             make -C pygraphics/natmod MPY_DIR="$GITHUB_WORKSPACE/micropython" \
-              NATMOD_DIR="$GITHUB_WORKSPACE/omnipython-builds/natmod" ARCH=${{ matrix.arch }}
+              NATMOD_DIR="$GITHUB_WORKSPACE/micropython-natmod/natmod" ARCH=${{ matrix.arch }}
           fi
 
       - name: Check the header against package.json

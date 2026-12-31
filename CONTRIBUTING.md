@@ -168,8 +168,9 @@ through the compare on the unix port. The OmniPython index serves the file that
 fits a board as `pygraphics/__init__.mpy`, and omip falls back to the pure
 package on a board none fits.
 
-To build a native `.mpy`, check out the MicroPython and shared build kit
-commits in [`DEPENDENCIES.lock`](DEPENDENCIES.lock). From the pygraphics
+To build a native `.mpy`, check out the MicroPython and
+[micropython-natmod](https://github.com/PyDevices/micropython-natmod) build
+kit commits in [`DEPENDENCIES.lock`](DEPENDENCIES.lock). From the pygraphics
 checkout, with the target compiler, `pyelftools` and `ar` installed, run
 
 ```sh
