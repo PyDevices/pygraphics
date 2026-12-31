@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 MPY_DIR ?= ../../micropython
-NATMOD_DIR ?= .deps/omnipython-builds/natmod
+NATMOD_DIR ?= .deps/micropython-natmod/natmod
 MOD = pygraphics
 SRC = pygraphics_natmod.c gfx_framebuffer.c gfx_shapes.c gfx_draw.c gfx_font.c \
     gfx_bmp565.c gfx_files.c gfx_capabilities.c
