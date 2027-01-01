@@ -138,6 +138,33 @@ jobs:
           make submodules
           make -j"$(nproc)" USER_C_MODULES="$GITHUB_WORKSPACE/ucmods"
 
+      # CircuitPython compiles user modules with -Werror and warnings x86 gcc
+      # leaves quiet: -Wcast-align is a no-op there without =strict, so a
+      # uint8_t * cast to uint16_t * built here and failed on every ESP32
+      # board. The flags are BASE_CFLAGS in CircuitPython's py/circuitpy_defns.mk
+      # and the espressif Makefile, less -Wundef (MicroPython's headers are not
+      # clean under it) and the three -Wno- flags micropython.mk adds. The
+      # MicroPython headers are -isystem so only this repo's code is judged.
+      - name: Compile src with CircuitPython's warning flags
+        working-directory: pygraphics
+        run: |
+          MPD="$GITHUB_WORKSPACE/micropython"
+          BLD="$MPD/ports/unix/build-standard"
+          for f in src/*.c; do
+            test "$f" = src/gfx_module_cpy.c && continue
+            echo "== $f"
+            gcc -c -o /dev/null -O2 -std=gnu11 -fsingle-precision-constant -fno-strict-aliasing \
+              -Werror -Wall -Wdouble-promotion -Wimplicit-fallthrough=2 -Wstrict-prototypes \
+              -Wfloat-equal -Wshadow -Wwrite-strings -Wsign-compare -Wmissing-format-attribute \
+              -Wnested-externs -Wunreachable-code -Wcast-align=strict \
+              -Werror=missing-prototypes -Werror=old-style-definition \
+              -Wno-unused-function -Wno-sign-compare -Wno-unused-const-variable \
+              -DPYGRAPHICS_USER_C_MODULE=1 -DPYGRAPHICS_VERSION='"ci"' -DPYGRAPHICS_REVISION='"ci"' \
+              -Isrc -I"$BLD/pygraphics-fonts" \
+              -isystem "$MPD" -isystem "$MPD/ports/unix" -isystem "$MPD/ports/unix/variants/standard" \
+              -isystem "$BLD" "$f"
+          done
+
       - name: The README's own verification command
         run: |
           MP="$GITHUB_WORKSPACE/micropython/ports/unix/build-standard/micropython"
