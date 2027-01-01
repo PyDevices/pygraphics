@@ -1,3 +1,15 @@
+## v0.5.0 (2027-01-01)
+
+- natmod: build with micropython-natmod v0.2.1, which refuses another object representation (#159)
+- pygraphics package: describe its native parts as well as pure Python (#158)
+- natmod: build with the micropython-natmod v0.1.0 kit (#156)
+- CI: a gate job that waits for every other check (#155)
+- ci: bump pypa/cibuildwheel from 4.3.5 to 4.4.0 in the actions group (#153)
+- Publishing: require the selected PyGraphics release tag before building (#154)
+- line: an end point at INT_MAX or INT_MIN no longer hangs it (#152)
+- FrameBuffer: faster scaled RGB565 sprites; blit_batch draws shapes (#150)
+- FrameBuffer: blit_batch draws sprites in one call; RGB565 blends faster (#149)
+
 ## v0.4.0 (2026-12-28)
 
 - CI: a Release pull request runs the release check, not the full suite (#146)
