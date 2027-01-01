@@ -1,3 +1,7 @@
+## v0.5.1rc2 (2027-01-01)
+
+- Release workflows: shared publishing-v42 and release verification (#165)
+
 ## v0.5.1rc1 (2027-01-01)
 
 - FrameBuffer: compile on CircuitPython ESP32 again (#163)
