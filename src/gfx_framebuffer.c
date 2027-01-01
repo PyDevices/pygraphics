@@ -702,7 +702,7 @@ static void blend565_rows(const gfx_fb_t *fb, const uint8_t *buf, const uint8_t 
             continue;
         }
         if (mask && opacity == 255 && !((uintptr_t)src & 1) && gfx_little_endian()) {
-            blend565_mask(dst, (const uint16_t *)src, mask, n);
+            blend565_mask(dst, (const uint16_t *)(const void *)src, mask, n);
             continue;
         }
         for (int i = 0; i < n; ++i) {
@@ -746,7 +746,7 @@ static void scale565(const gfx_fb_t *fb, const gfx_blend_plan_t *p, const uint8_
         uint16_t *dst = (uint16_t *)fb->buf + (size_t)j * fb->stride;
         uint32_t u = (uint32_t)start;
         if (!alpha && opacity == 255 && !((uintptr_t)row & 1) && gfx_little_endian()) {
-            const uint16_t *src = (const uint16_t *)row;
+            const uint16_t *src = (const uint16_t *)(const void *)row;
             int i = x0;
             uint32_t du = (uint32_t)step;
             /* Each sample is a halfword. Keep their order even if buf
