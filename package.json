@@ -1,5 +1,5 @@
 {
-  "description": "Pure-Python pygraphics (FrameBuffer, Draw, fonts), for boards whose firmware doesn't build in the C module",
+  "description": "pygraphics (FrameBuffer, Draw, fonts) for boards whose firmware doesn't build in the C module: native parts where a build fits, pure Python elsewhere",
   "stands_in_for": "pygraphics",
   "urls": [
     [
