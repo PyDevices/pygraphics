@@ -1,3 +1,9 @@
+## v0.5.1rc1 (2027-01-01)
+
+- FrameBuffer: compile on CircuitPython ESP32 again (#163)
+- Gate: count other jobs named gate or evaluate (#162)
+- Gate: decide from events and never hold a runner while other checks wait (#161)
+
 ## v0.5.0 (2027-01-01)
 
 - natmod: build with micropython-natmod v0.2.1, which refuses another object representation (#159)
