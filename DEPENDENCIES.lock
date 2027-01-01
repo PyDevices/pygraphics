@@ -1,4 +1,4 @@
 # Native .mpy build inputs: name, clone URL, full commit SHA.
 micropython https://github.com/micropython/micropython.git 0fd6c573ea815774668bbb16b8e197c8822368b2
-# micropython-natmod: the shared native build kit, at its v0.1.0 tag.
-micropython-natmod https://github.com/PyDevices/micropython-natmod.git f3ac1858eaa3e68da1d909846f2d4109632b0693
+# micropython-natmod: the shared native build kit, at its v0.2.1 tag.
+micropython-natmod https://github.com/PyDevices/micropython-natmod.git a582e0fef1d09fadbaf97348fc0e96d3d1a888eb
