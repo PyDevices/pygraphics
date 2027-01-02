@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   publish:
-    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-publish-release-packages.yml@publishing-v43
     with:
       build-kind: native-and-wasm
       distribution-name: omnipython-pygraphics
@@ -61,7 +61,7 @@ jobs:
     needs: [publish, pypi]
     if: >-
       !cancelled() && needs.pypi.result == 'success'
-    uses: PyDevices/.github/.github/workflows/reusable-verify-release.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-verify-release.yml@publishing-v43
     with:
       release-ref: v${{ needs.publish.outputs.version }}
       distribution-names: omnipython-pygraphics
@@ -77,7 +77,7 @@ jobs:
       - pypi
     if: >-
       !cancelled() && needs.publish.outputs.pypi-publish == 'true'
-    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v42
+    uses: PyDevices/.github/.github/workflows/reusable-report-pypi-result.yml@publishing-v43
     with:
       distribution-name: omnipython-pygraphics
       version: ${{ needs.publish.outputs.version }}
